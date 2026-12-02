@@ -239,4 +239,24 @@ public class EqComparersTests
             Assert.That(sortedSets.Equals(["a", "b"], ["a"]), Is.False);
         });
     }
+
+    [Test]
+    public void SetComparersAgreeWithTheirHashAndHonourAnItemComparerTest()
+    {
+        var hashSets = EqComparers.ForHashSet<string>();
+        var sortedSets = EqComparers.ForSortedSet<string>();
+        var ignoringCase = EqComparers.ForSortedSet<string>(StringComparer.OrdinalIgnoreCase);
+        HashSet<string> lowerH = new(["a"], StringComparer.OrdinalIgnoreCase), upperH = new(["A"], StringComparer.OrdinalIgnoreCase);
+        SortedSet<string> lowerS = new(["a"], StringComparer.OrdinalIgnoreCase), upperS = new(["A"], StringComparer.OrdinalIgnoreCase);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That(hashSets.Equals(lowerH, upperH), Is.True);
+            Assert.That(hashSets.GetHashCode(lowerH), Is.EqualTo(hashSets.GetHashCode(upperH)));
+            Assert.That(sortedSets.Equals(lowerS, upperS), Is.True);
+            Assert.That(sortedSets.GetHashCode(lowerS), Is.EqualTo(sortedSets.GetHashCode(upperS)));
+            Assert.That(ignoringCase.Equals(["a"], ["A"]), Is.True);
+            Assert.That(ignoringCase.GetHashCode(["a"]), Is.EqualTo(ignoringCase.GetHashCode(["A"])));
+        });
+    }
 }

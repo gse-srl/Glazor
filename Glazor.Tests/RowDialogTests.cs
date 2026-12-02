@@ -240,6 +240,23 @@ public class RowDialogTests
         Assert.That(cut.Find("button.btnShowRow").HasAttribute("disabled"), Is.True, "Note says no, Tool has no label");
     }
 
+    /// <summary>
+    /// A size of 0 the layout gives a column does not make it sizeless: the button and the dialog take the column's own size,
+    /// as the layout dialog and the default set do.
+    /// </summary>
+    [Test]
+    public async Task ALayoutSizeOfZeroKeepsTheColumnListedTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = RenderGrid(ctx, ModelOf(2), true, "Code", "Name", "Price", "Active", "Note");
+        await cut.InvokeAsync(() => cut.Instance.SetPreferredSize("Note", 0));
+        await cut.InvokeAsync(() => cut.Instance.SetColumnsToShow("Code", "Name", "Price", "Active"));
+        cut.Render();
+        Assert.That(cut.Find("button.btnShowRow").HasAttribute("disabled"), Is.False, "Note is out of the layout");
+        await cut.InvokeAsync(() => cut.Instance.ShowRowDialogAsync());
+        Assert.That(Labels(cut.FindComponent<RowViewDlg<Product>>()), Does.Contain("Note"));
+    }
+
     /// <summary>Closed and opened again on another row, the dialog shows that row, with one list.</summary>
     [Test]
     public async Task ReopensOnAnotherRowTest()

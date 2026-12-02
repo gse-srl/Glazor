@@ -285,8 +285,8 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         List<object> path = PathOf(folder);
         _pendingReads.Add(async (reader, ct) =>
         {
-            if (!_children.TryGetValue(Key(item), out Level? level) || level.AllRead)
-                return null;   // read again since, or read to the end
+            if (!_children.TryGetValue(Key(item), out Level? level) || level.AllRead || !Equals(level.Order, DatabaseOrder()))
+                return null;   // read again since, read to the end, or in an order the database no longer reads: the build reads it afresh
             int before = level.Items.Count;
             await ReadAsync(reader, level, item, ChildrenPageSize, ct);
             PathKey folderPath = PathKey.Of(path, path.Count)!;
@@ -1013,6 +1013,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         Invalidate();
     }
 
+    /// <summary>Not supported on a tree.</summary>
     /// <exception cref="InvalidOperationException">Always: a tree's rows are not in one order to search.</exception>
     public ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default)
         => throw new InvalidOperationException("A tree's rows are not in one order to search");

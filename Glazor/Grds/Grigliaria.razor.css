@@ -11,6 +11,33 @@ div.grigliaria > div[tabindex]:focus-visible {
     outline-offset: -1px;
 }
 
+/* a grid stopped by a timeout: its Reload button, centred in the room the grid took */
+div.grigliaria > div > div.stopped {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 3em;
+}
+
+/* as the dialogs' OK, with the footer's reload icon */
+div.grigliaria > div > div.stopped > button.wake {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 14px;
+    border: 1px solid var(--glazor-primary-bg);
+    border-radius: 4px;
+    background-color: var(--glazor-primary-bg);
+    color: var(--glazor-primary-fg);
+    font: inherit;
+    cursor: pointer;
+    --icon: var(--glazor-icon-reload);
+}
+
+div.grigliaria > div > div.stopped > button.wake:hover {
+    filter: brightness(.9);   /* a darker shade, as the dialogs' OK */
+}
+
 table.grigliaria ::deep .noData {
     font-weight: bold;
     color: var(--glazor-no-data-fg);
@@ -30,7 +57,8 @@ table.grigliaria ::deep a.glazor {
     color: var(--glazor-link);
 }
 
-table.grigliaria ::deep thead th {
+table.grigliaria ::deep thead th,
+table.grigliaria ::deep thead td.no-group {
     background-color: var(--glazor-header-bg);
     border-color: var(--glazor-header-border);
     border-width: 1px;
@@ -41,7 +69,8 @@ table.grigliaria ::deep thead th {
     font-size: 9pt;
 }
 
-table.grigliaria ::deep thead th.fixed {
+table.grigliaria ::deep thead th.fixed,
+table.grigliaria ::deep thead td.no-group.fixed {
     background-color: var(--glazor-header-fixed-bg);
     border-color: var(--glazor-header-border);
 }

@@ -122,6 +122,7 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
         return _orgData;
     }
 
+    /// <summary>The rows, with the sort and the filters applied.</summary>
     /// <returns>A snapshot list reflecting any sort order or filter applied, it is 
     ///   unmodifiable but can change if the backend collection changes.
     /// </returns>

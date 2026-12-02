@@ -150,6 +150,32 @@ public class StaleMementoTests
         cut.InvokeAsync(() => cut.Instance.RestoreMemento(memento)).GetAwaiter().GetResult();
         Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name" }), "the text column keeps its filter");
     }
+
+    private enum Light { Red, Amber, Green }
+    private sealed record Lamp(int Id, Light Light);
+
+    /// <summary>
+    /// A built-in filter saved for a column whose definition has since become one of another kind, with its editor, is dropped
+    /// as a text filter is: kept, the filter dialog would show the old editor. On a column whose definition is still of its
+    /// kind, the factory's here, it stays.
+    /// </summary>
+    [TestCase(true)]
+    [TestCase(false)]
+    public async Task StaleBuiltInFilterOnAColumnWithAnotherKindOfDefinitionIsDroppedTest(bool otherKind)
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<Lamp> model = new([new(1, Light.Red), new(2, Light.Amber), new(3, Light.Green)]);
+        model.AddColumn("Id", new Column<Lamp, int?>("Id") { FilterDef = otherKind ? new ListDistinctDef<Lamp, int?>(false) : null }, l => l.Id);
+        model.AddColumn("Light", new Column<Lamp, Light?>("Light"), l => l.Light);
+        var cut = ctx.Render<Grigliaria<Lamp>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner()));
+        Memento saved = new(null, new Dictionary<string, AFilterDef>
+        {
+            ["Id"] = new NumberDef<int> { From = 2 },
+            ["Light"] = new EnumDef(typeof(Light), false) { Selected = [Light.Amber, Light.Green] },
+        }, []);
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(saved));
+        Assert.That(cut.Instance.GetFilters().Keys.Order().ToArray(), Is.EqualTo(otherKind ? new[] { "Light" } : new[] { "Id", "Light" }));
+    }
     private static IRenderedComponent<Grigliaria<Product>> RenderRestored(BunitContext ctx, IDataGridModel<Product> model,
         Memento? memento = null)
     {
@@ -1205,6 +1231,69 @@ public class StaleMementoTests
         {
             Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name" }));
             Assert.That(tree.GetRowCount(), Is.EqualTo(1));
+        });
+    }
+    /// <summary>
+    /// A tree grid's restore made when the model changes, the old model having the restored columns too, applies to the new
+    /// model, which its inner grid gets only at the next render: the old one is left as it was.
+    /// </summary>
+    [Test]
+    public void ARestoreMadeAtATreeSwapLeavesTheOldModelAloneTest()
+    {
+        using BunitContext ctx = NewContext();
+        TreeGridModel<TreeRow> first = TreeOf(withName: true);
+        var cut = ctx.Render<SwapRestoringTree>(ps => ps.Add(g => g.Model, first).Add(g => g.Spinner, new NoSpinner()));
+        TreeGridModel<TreeRow> second = TreeOf(withName: true);
+        cut.Render(ps => ps.Add(g => g.Model, second).Add(g => g.Saved, NameFilteredAndSorted));
+        Assert.Multiple(() =>
+        {
+            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"), "the new model sorted");
+            Assert.That(second.GetRowCount(), Is.EqualTo(1), "and filtered");
+            Assert.That(first.GetSortedColumn(), Is.Null, "the old model left alone");
+            Assert.That(first.GetRowCount(), Is.GreaterThan(1));
+        });
+    }
+
+    private sealed record SwapRow(string Code, string Name);
+
+    private static DataGridModel<SwapRow> SwapRowsOf()
+    {
+        DataGridModel<SwapRow> model = new(Enumerable.Range(0, 6).Select(i => new SwapRow($"C{i:D2}", $"Name{i:D2}")).ToArray());
+        model.AddColumn("Code", new Column<SwapRow, string>("Code"), r => r.Code);
+        model.AddColumn("Name", new Column<SwapRow, string>("Name"), r => r.Name);
+        return model;
+    }
+
+    private sealed class SwapRestoringMultiSel : MultiSelGrid<SwapRow>
+    {
+        [Parameter] public Memento? Saved { get; set; }
+
+        private IGridModel<SwapRow>? _restoredFor;
+
+        protected override void OnParametersSet()
+        {
+            base.OnParametersSet();
+            if (Saved != null && !ReferenceEquals(_restoredFor, Model) && _restoredFor != null)
+                RestoreMemento(Saved);
+            _restoredFor = Model;
+        }
+    }
+
+    /// <summary>The same restore made by a MultiSelGrid subclass at a swap applies to the new model.</summary>
+    [Test]
+    public void ARestoreMadeAtAMultiSelSwapAppliesToTheNewModelTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<SwapRow> first = SwapRowsOf();
+        var cut = ctx.Render<SwapRestoringMultiSel>(ps => ps.Add(g => g.Model, first).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.SelectionModel, new SetSelectionModel<SwapRow>(new HashSet<SwapRow>(), false)));
+        DataGridModel<SwapRow> second = SwapRowsOf();
+        cut.Render(ps => ps.Add(g => g.Model, second).Add(g => g.Saved, NameFilteredAndSorted));
+        Assert.Multiple(() =>
+        {
+            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"), "the new model sorted");
+            Assert.That(second.GetRowCount(), Is.EqualTo(1), "and filtered");
+            Assert.That(first.GetSortedColumn(), Is.Null, "the old model left alone");
         });
     }
 }

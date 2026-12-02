@@ -147,7 +147,7 @@ public partial class RowViewDlg<TGridItem>
     private static Field? FieldOf(ADataGrid<TGridItem> grid, int colIdx, string colName)
     {
         IColumn<TGridItem> col = grid.GetColumn(colIdx);
-        if (col.GetPreferredSize() == 0 || !col.IsListedInRowDialog())
+        if (grid.GetModel().GetColumn(colIdx).GetPreferredSize() == 0 || !col.IsListedInRowDialog())   // sizeless by its own size, not the layout's
             return null;
         string label = col.GetLabel();
         return new Field(string.IsNullOrEmpty(label) ? $"@({colName})" : label, colIdx, col);

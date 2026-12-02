@@ -43,8 +43,14 @@
     string? ariaSort = sortable && Param.Column.IsSortable() ?
         sortedColumn != colName ? "none" : sortedType switch { SortType.Asc => "ascending", SortType.Desc => "descending", _ => "none" } :
         null;
-    <th class="@(Param.Column.IsFixed() ? "fixed" : "")" colspan="@Param.ColSpan" rowspan="@Param.RowSpan" scope="col" aria-sort="@ariaSort">
-        @if (!Param.Column.IsFixed() && dataGrid != null)
+    // A drag moves the column: the grid's ColumnDrag finds it by these attributes
+    bool draggable = dataGrid != null && dataGrid.Layoutable && dataGrid.ColumnDragEnabled && !Param.Column.IsFixed() && Param.ToShow.Idx >= 0;
+    <th class="@(Param.Column.IsFixed() ? "fixed" : "")" colspan="@Param.ColSpan" rowspan="@Param.RowSpan" scope="col" aria-sort="@ariaSort"
+        data-glazor-col="@(draggable ? colName : null)" data-glazor-col-idx="@(draggable ? Param.ToShow.Idx : null)">
+        @if (draggable) {
+            <span class="glazor icon grip @(dgModel?.IsCurrentRowFrozen() == true ? "disabled" : "")" aria-hidden="true"></span>
+        }
+        @if (!Param.Column.IsFixed() && dataGrid != null && dataGrid.Layoutable)   @* moving a column is a layout change *@
         {
             var firstNotFixedIdx = Param.ToShow.FirstNotFixedIdx;
             var toShowIdx = Param.ToShow.Idx;

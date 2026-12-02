@@ -1,7 +1,7 @@
 ﻿<Project>
   <!-- One version for both packages: Glazor.EntityFrameworkCore depends on Glazor at exactly this version. -->
   <PropertyGroup>
-    <AssemblyVersion>1.1.1</AssemblyVersion>
+    <AssemblyVersion>1.1.2</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
     <Version>$(AssemblyVersion)</Version>
     <Copyright>Copyright © 2025-2026 G.S.E. Servizi Evoluti s.r.l.</Copyright>
@@ -13,6 +13,7 @@
     <Company>G.S.E. Servizi Evoluti s.r.l.</Company>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageReleaseNotes>https://github.com/gse-srl/Glazor/blob/main/CHANGELOG.md</PackageReleaseNotes>
     <PackageIcon>icon.png</PackageIcon>
     <PackageProjectUrl>https://github.com/gse-srl/Glazor</PackageProjectUrl>
     <RepositoryUrl>https://github.com/gse-srl/Glazor</RepositoryUrl>

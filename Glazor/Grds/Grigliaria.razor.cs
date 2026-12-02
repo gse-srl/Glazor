@@ -59,6 +59,29 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
     protected ElementReference mainDivRef;
     /// <summary>The table body, whose drawn size sets the page size and the columns that fit.</summary>
     protected ElementReference bodyRef;
+    /// <summary>The table head, whose cells a column drag moves.</summary>
+    protected ElementReference headRef;
+
+    // A drop arriving after an edit started, or the drag turned off, changes nothing
+    private void ColumnDropped(ColumnDrag.DropEvent drop)
+    {
+        if (IsColumnDragActive())
+            MoveColumnToShow(drop.ColumnName, drop.InsertIdx);
+    }
+
+    // One step of the scroll a drag hovering an arrow asks for; whether another can follow
+    private bool ScrollWhileDragging(int direction)
+    {
+        if (!IsColumnDragActive() || direction == 0)
+            return false;
+        if (direction < 0)
+        {
+            PrevCol();
+            return CanPrevCol();
+        }
+        NextCol();
+        return CanNextCol();
+    }
 
     private string? _searchText;
     private ElementReference _searchPopupAnchor;
@@ -73,7 +96,7 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
 
     private bool CanSearchOnCurrentSortedColumn()
     {
-        if (Model.CanSearchOnSortedColumn() && Model.GetRowCount() > 0 &&
+        if (!Stopped && Model.CanSearchOnSortedColumn() && Model.GetRowCount() > 0 &&   // stopped, the search timer reads nothing
             Model.IsSortable() && !Model.IsCurrentRowFrozen())
         {
             var sortedColumn = Model.GetSortedColumn();
@@ -207,7 +230,7 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
             }
             catch (GridTimeoutException e)
             {
-                if (!Timeout(e))
+                if (!StopOnTimeout(e))
                     throw;
             }
         }

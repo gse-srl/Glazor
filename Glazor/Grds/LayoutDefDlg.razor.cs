@@ -156,6 +156,7 @@ public partial class LayoutDefDlg<TGridItem>
         {
         }
         // 
+        List<ColumnInfo> moved = [];
         OrderedDictionary<string, NoValue> selected;
         if (moveAll)
         {
@@ -181,9 +182,11 @@ public partial class LayoutDefDlg<TGridItem>
             if (!source.Remove(ci))
                 throw new InvalidOperationException($"Cannot remove: {ci.ColumnName}");
             dest.Insert(destIdx + (added++), ci);
+            moved.Add(ci);
         }
-        _leftSelectionModel!.Clear();
-        _rightSelectionModel!.Clear();
+        foreach (var ci in moved)
+            sourceSel.Select(ci, false);   // those the list's filter hides stay selected
+        (leftToRight ? _rightSelectionModel : _leftSelectionModel)!.Clear();
         _showableCols!.Clear();
         _showedCols!.Clear();
         foreach (var ci in _leftModel!.GetData())
@@ -234,11 +237,13 @@ public partial class LayoutDefDlg<TGridItem>
     {
         IGridModel<ColumnInfo> source = leftToRight ? _leftModel.RequireNotNull() : _rightModel.RequireNotNull();
         SetSelectionModel<ColumnInfo> sel = leftToRight ? _leftSelectionModel.RequireNotNull() : _rightSelectionModel.RequireNotNull();
+        IReadOnlyList<ColumnInfo> view = source.GetDataView();
+        int selectedInView = sel.Selected().Count(view.Contains);   // only those the list's filter shows move
         return !source.IsCurrentRowFrozen() &&
             (moveAll && source.GetRowCount() > 0 ||
-             !moveAll && sel.SelectedCount() > 0)
+             !moveAll && selectedInView > 0)
             && (leftToRight || _sizelessShown!.Count > 0   // an empty list would show the default columns
-                || (moveAll ? _rightModel!.GetData().Any(ci => ci.Fixed) : sel.SelectedCount() < source.GetRowCount()));
+                || (moveAll ? _rightModel!.GetData().Any(ci => ci.Fixed) : selectedInView < source.GetRowCount()));
     }
 
     private async Task OnRowShiftAsync()

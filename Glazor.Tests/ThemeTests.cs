@@ -42,7 +42,6 @@ public class ThemeTests
     }
 
     [TestCase("glazor-dark.css")]
-    [TestCase("glazor-aurora.css")]
     [TestCase("glazor-paper.css")]
     public void AThemeRedefinesDeclaredPropertiesOnlyTest(string theme)
     {
@@ -55,7 +54,7 @@ public class ThemeTests
         });
     }
 
-    // Aurora and Paper add a few rules of their own to the header
+    // Paper adds a few rules of its own to the header
     [Test]
     public void TheDarkThemeIsPropertiesOnlyTest()
     {
@@ -82,7 +81,7 @@ public class ThemeTests
         var iconClasses = razor.SelectMany(f => Regex.Matches(File.ReadAllText(f), @"class=""glazor icon ((?:[^""@]|" + expression + @")*)""").Select(m => m.Groups[1].Value))
             .SelectMany(v => Regex.Matches(v, @"""([a-z-]+)""").Select(m => m.Groups[1].Value)
                 .Concat(Regex.Matches(Regex.Replace(v, expression, " "), @"\b[a-z]+(?:-[a-z]+)*\b").Select(m => m.Value)))
-            .Where(c => c.Length > 0 && c != "accent").ToHashSet();
+            .Where(c => c.Length > 0 && c != "accent" && c != "disabled").ToHashSet();   // modifiers, not icons
         var rules = Regex.Matches(Css("glazor.css"), @"\.glazor\.icon\.([a-z-]+)\s*\{").Select(m => m.Groups[1].Value).ToHashSet();
         Assert.Multiple(() =>
         {

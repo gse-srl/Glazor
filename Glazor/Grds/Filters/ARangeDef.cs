@@ -12,7 +12,9 @@ namespace Glazor.Grds.Filters;
 /// is required, such as querying data grids or collections. Implementations should specify the logic for determining
 /// the range limits and whether null values are considered part of the range.</remarks>
 /// <typeparam name="SELF">The type of the derived range filter definition. Must inherit from <c>ARangeDef&lt;SELF, VT&gt;</c>.</typeparam>
-/// <typeparam name="VT">The type of the values used for the range boundaries.</typeparam>
+/// <typeparam name="VT">The type of the values used for the range boundaries. Pushed down to a database the range compares
+/// with the type's own <c>&gt;=</c> and <c>&lt;=</c>: over a type without them, text or a comparable struct of your own,
+/// register the column with <c>Property</c>, so the range filters in memory.</typeparam>
 public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : ARangeDef<SELF, VT>
 {
     /// <summary>Whether a null value passes the filter.</summary>
@@ -35,6 +37,9 @@ public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : AR
     {
         return MustIncludeNull() && GetFrom() == null && GetTo() == null;
     }
+
+    /// <inheritdoc/>
+    protected internal override bool IsVoidButForNull() => GetFrom() == null && GetTo() == null;
 
     /// <inheritdoc/>
     public override bool Includes(object? value)
@@ -61,7 +66,7 @@ public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : AR
         VT? from = GetFrom();
         (VT? end, bool excluded) = GetEnd();
         Func<Expression, Expression, BinaryExpression> beforeEnd = excluded ? Expression.LessThan : Expression.LessThanOrEqual;
-        UnaryExpression pexpr = Expression.Convert(_pexpr, typeof(VT));
+        UnaryExpression pexpr = Expression.Convert(Unboxed(_pexpr), typeof(VT));
         BinaryExpression rangeExpr = Expression.AndAlso(
             from == null ? Expression.Constant(true) : ExprUtils.NullableExpression(pexpr, ValueExpr(from), Expression.GreaterThanOrEqual),
             end == null ? Expression.Constant(true) : ExprUtils.NullableExpression(pexpr, ValueExpr(end), beforeEnd));

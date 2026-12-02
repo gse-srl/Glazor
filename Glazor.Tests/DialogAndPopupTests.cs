@@ -433,7 +433,7 @@ public class DialogAndPopupTests
     public void StylesheetRulesAndComponentsShareTheLibraryClassTest()
     {
         string css = File.ReadAllText(Path.Combine(RepoRoot.Dir, "Glazor", "wwwroot", "glazor.css"));
-        var selectors = css.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.EndsWith('{') && !l.StartsWith(' ')).Select(l => l[..^1].Trim()).ToList();
+        var selectors = css.Split('\n').Select(l => l.TrimEnd('\r')).Where(l => l.EndsWith('{')).Select(l => l[..^1].Trim()).Where(s => !s.StartsWith("@media")).ToList();
         Assert.That(selectors, Is.Not.Empty);
         Assert.That(selectors, Has.All.Matches<string>(s =>
             s.Contains(".glazor") || s == ":root"),

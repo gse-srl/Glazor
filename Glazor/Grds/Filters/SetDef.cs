@@ -1,5 +1,6 @@
 ﻿using Glazor.Grds.Mdls;
 using Glazor.Misc;
+using Microsoft.Extensions.Logging;
 using System.Text.Json;
 
 namespace Glazor.Grds.Filters;
@@ -11,8 +12,11 @@ namespace Glazor.Grds.Filters;
 /// </summary>
 public class SetDef<VT> : DynaSetDef<SetDef<VT>, VT, VT> where VT : class
 {
+    private static readonly ILogger<SetDef<VT>> logger = LoggerSupport.Logger<SetDef<VT>>();
+
     /// <summary>The candidate values, in the order the dialog lists them; persisted with the selection.</summary>
-    public required IEnumerable<VT> AllValues { get; init; }
+    public required IEnumerable<VT> AllValues { get => _allValues; init => _allValues = value; }
+    private IEnumerable<VT> _allValues = null!;   // Read fills it in place, so that a subclass reads into itself
 
     static SetDef()
     {
@@ -61,11 +65,13 @@ public class SetDef<VT> : DynaSetDef<SetDef<VT>, VT, VT> where VT : class
     /// <inheritdoc/>
     protected override ValueTask<IList<VT>> RetrieveAllValuesAsync(CancellationToken ct)
     {
-        return ValueTask.FromResult<IList<VT>>(AllValues.ToList());
+        return ValueTask.FromResult<IList<VT>>(AllValues.Where(v => v != null).Distinct().ToList());   // a repeated value is one candidate, null none
     }
 
     /// <inheritdoc/>
-    protected override IEnumerable<VT>? KnownValues() => AllValues;   // in memory: no dialog needed to know them
+    protected override IEnumerable<VT>? KnownValues() => AllValues.Where(v => v != null);   // in memory: no dialog needed to know them
+
+    internal override bool SelectsOutsideCandidates() => AllValues != null && !Selected.IsSubsetOf(AllValues.Where(v => v != null));
 
     /// <inheritdoc/>
     protected override Serialized CreateSerRecord() => new Serialized(AllValues, IncludeNull, GetSelected());   // a start-full set is filled on first use
@@ -74,16 +80,16 @@ public class SetDef<VT> : DynaSetDef<SetDef<VT>, VT, VT> where VT : class
     public override SetDef<VT> Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
     {
         Serialized ser = JsonSerializer.Deserialize<Serialized>(ref reader, options).RequireNotNull();
-        SetDef<VT> res = new(false)   // never startFull upon deserialization
-        {
-            AllValues = ser.AllKeys.RequireNotNull().Distinct().ToList().AsReadOnly(),   // in the order saved, which the dialog shows
-            AllKeys = new HashSet<VT>(ser.AllKeys)
-        };
-        res.IncludeNull = ser.IncludeNull;
-        foreach (VT vv in ser.Selected ?? [])
-        {
-            res.Selected.Add(vv);
-        }
-        return res;
+        // into this very instance, so that a subclass comes back as itself; never startFull upon deserialization
+        _allValues = ser.AllKeys.RequireNotNull().Distinct().ToList().AsReadOnly();   // in the order saved, which the dialog shows
+        AllKeys = new HashSet<VT>(ser.AllKeys.Where(v => v != null));   // null is no candidate, as for the set saved
+        IncludeNull = ser.IncludeNull;
+        Selected = new(ser.Selected ?? []);
+        // a value its candidates do not hold, which only a store edited by hand has, loses its selection, as EnumDef drops a member
+        int outside = Selected.RemoveWhere(v => !AllKeys.Contains(v));
+        if (outside > 0)
+            logger.LogWarning("Dropped {Count} persisted values of a SetDef<{Type}> not among its candidates", outside, typeof(VT).Name);
+        SetStartFull(false);
+        return this;
     }
 }

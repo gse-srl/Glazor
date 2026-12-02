@@ -903,6 +903,23 @@ public class EFFolderModelTests
         Assert.That(Ids(model).SkipWhile(id => id != R1).Take(3), Is.EqualTo(new[] { R1, B, A }), "read whole, sorted in memory");
     }
 
+    /// <summary>
+    /// A "More" read waiting for the build when the sorted column leaves pages nothing in the order of a column the model no longer
+    /// has: the build reads the level again, in the order there is now.
+    /// </summary>
+    [Test]
+    public async Task AMoreReadWaitingWhenTheSortedColumnLeavesTest()
+    {
+        using var model = NewModel(efSize: true, childrenPageSize: 1);
+        model.SetSortedColumn("Size", true);
+        await model.SetExpandedAsync(RowOf(model, R1), true);
+        await model.FetchRowsAsync(0, 100);
+        await model.SetExpandedAsync(RowOf(model, -R1), true);   // queues the next page
+        model.RemoveColumn("Size");
+        Assert.That(async () => await model.FetchRowsAsync(0, 100), Throws.Nothing);
+        Assert.That(Ids(model).SkipWhile(id => id != R1).Skip(1).First(), Is.AnyOf(A, B), "the level read again");
+    }
+
     /// <summary>A level read whole in the database's order follows a later sort, sorted in memory with no query.</summary>
     [Test]
     public async Task AWholeLevelFollowsTheSortItWasNotReadInTest()

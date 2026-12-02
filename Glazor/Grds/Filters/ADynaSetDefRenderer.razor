@@ -21,7 +21,7 @@
     }
     <tr>
         <td colspan="3">
-            <MultiSelGrid @ref="gridRef" Model="Model" SelectionModel="SelectionModel">
+            <MultiSelGrid @ref="gridRef" Model="_listModel" SelectionModel="SelectionModel">
             </MultiSelGrid>
         </td>
     </tr>
@@ -32,6 +32,7 @@
     private MultiSelGrid<RT> gridRef = null!;
 
     private DataGridModel<RT>? _model;
+    private NotFilterableModel<RT>? _listModel;
     /// <summary>The rows offered, which the dialog lists.</summary>
     public DataGridModel<RT> Model { 
         get => _model.RequireNotNull();
@@ -55,6 +56,7 @@
             _lastFilterDef = FilterDef;
             _lastDialogClosedToken = DialogClosedToken;
             _model = FilterDef.CreateAllValuesModel_(Texts);
+            _listModel = new(_model);
             _model.RequireNotNull().GetData().Set(await FilterDef.PopulateAsync(DialogClosedToken));
             _selectionModel = FilterDef.CreateSetSelectionModel();
         }

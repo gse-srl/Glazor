@@ -1,4 +1,5 @@
 ﻿@page "/"
+@using Glazor.Grds.Filters
 @using Glazor.Grds.Mdls
 
 <PageTitle>Glazor demo - Grigliaria</PageTitle>
@@ -6,7 +7,8 @@
 <p>Five hundred in-memory rows and eighteen columns, more than fit: the horizontal scrollbar and the column buttons move
     the window. Click a header to sort, the funnel to filter, the icon in the corner for the layout dialog; walk the rows
     with the keys, type to search on the sorted column. Three columns are personalized: Active is a badge, Rating is stars,
-    an expensive Price gets a class, all from the column's template or <code>CellClassFn</code>; three groups share a header.</p>
+    an expensive Price gets a class, all from the column's template or <code>CellClassFn</code>; three groups share a header.
+    Supplier's filter lists the suppliers the rows have, with <code>ListDistinctDef</code>.</p>
 
 <div class="demo-grid fill">
 <Grigliaria TGridItem="Product" Model="_model" Spinner="@Gui.Spinner"
@@ -35,7 +37,7 @@
     <GridColumn Property="@(x => x.Discontinued)" Name="Discontinued" Label="Discontinued" PreferredSize="11" GroupId="Stock" />
     <GridColumn Property="@(x => x.Sku)" Name="Sku" Label="SKU" PreferredSize="14" GroupId="Identity" />
     <GridColumn Property="@(x => x.Barcode)" Name="Barcode" Label="Barcode" PreferredSize="14" GroupId="Identity" />
-    <GridColumn Property="@(x => x.Supplier)" Name="Supplier" Label="Supplier" PreferredSize="12" />
+    <GridColumn Property="@(x => x.Supplier)" Name="Supplier" Label="Supplier" PreferredSize="12" FilterDef="_supplierFilter" />
     <GridColumn Property="@(x => x.Weight)" Name="Weight" Label="Weight (kg)" PreferredSize="10" Alignment="Alignment.Right" GroupId="Look" />
     <GridColumn Property="@(x => x.Color)" Name="Color" Label="Colour" PreferredSize="8" GroupId="Look" />
     <GridColumn Property="@(x => x.Size)" Name="Size" Label="Size" PreferredSize="6" GroupId="Look" />
@@ -48,5 +50,15 @@
 
     private readonly DataGridModel<Product> _model = new() { ItemKeyFn = p => p.Id };
 
-    protected override void OnInitialized() => _model.GetData().Set(SampleData.Products(500));
+    private ListDistinctDef<Product, string> _supplierFilter = null!;
+
+    protected override void OnInitialized()
+    {
+        _model.GetData().Set(SampleData.Products(500));
+        _supplierFilter = new(startFull: true)
+        {
+            ItemsFn = () => _model.GetData(),
+            ValueFn = p => p.Supplier,
+        };
+    }
 }

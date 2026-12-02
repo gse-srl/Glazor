@@ -493,4 +493,43 @@ public class JsModuleTests
             Assert.That(result.GetProperty("callsAfterCleanup").GetInt32(), Is.Zero, "the timer stopped");
         });
     }
+
+    /// <summary>
+    /// A column drag as the script reads it from positions: a press that moves less than 5 px is a click left to the cell; a drop
+    /// goes before or after the column under the pointer by its half, and swallows the click that follows; past the columns in
+    /// view the drag scrolls; Esc ends it and goes no further; a touch drags only by the grip; a second pointer ends the press;
+    /// and a press in the column menu, inside the cell, starts no drag. Every gesture leaves the header as it found it.
+    /// </summary>
+    [Test]
+    public void ColumnDragReadsItsZonesFromPositionsTest()
+    {
+        JsonElement result = RunProbe("ColumnDragZones.mjs", Path.Combine("Grds", "ColumnDrag.razor.js"));
+        string[] Calls(string gesture) => result.GetProperty(gesture).GetProperty("calls").EnumerateArray().Select(c => c.GetString()!).ToArray();
+        bool Flag(string gesture, string name) => result.GetProperty(gesture).GetProperty(name).GetBoolean();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Calls("click"), Is.Empty, "a click");
+            Assert.That(Flag("click", "swallowed"), Is.False, "a click still sorts");
+            Assert.That(Calls("dropRightHalf"), Is.EqualTo(new[] { "DropAsync A 3" }), "past B's half: after B");
+            Assert.That(result.GetProperty("dropRightHalf").GetProperty("marker").GetString(), Is.EqualTo("299px"));
+            Assert.That(Flag("dropRightHalf", "dragging"), Is.True);
+            Assert.That(result.GetProperty("dropRightHalf").GetProperty("dragged").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "A" }));
+            Assert.That(Flag("dropRightHalf", "swallowed"), Is.True, "the click after a drop does not sort");
+            Assert.That(Calls("dropLeftHalf"), Is.EqualTo(new[] { "DropAsync A 2" }), "before B's half: before B");
+            Assert.That(result.GetProperty("dropLeftHalf").GetProperty("marker").GetString(), Is.EqualTo("199px"));
+            Assert.That(Calls("scrollLeft"), Does.Contain("Scroll -1"), "over the fixed column");
+            Assert.That(Calls("scrollLeft").Last(), Is.EqualTo("DropAsync C 1"), "dropped before the first column in view");
+            Assert.That(Calls("scrollRight"), Does.Contain("Scroll 1"), "over the right arrow");
+            Assert.That(Calls("scrollRight").Last(), Is.EqualTo("DropAsync A 4"), "dropped after the last column in view");
+            Assert.That(Calls("escape"), Is.Empty, "Esc drops nothing");
+            Assert.That(Flag("escape", "stopped") && Flag("escape", "prevented"), Is.True, "and a dialog around the grid does not see it");
+            Assert.That(Calls("touchLabel"), Is.Empty, "a touch on the label pans");
+            Assert.That(Calls("touchGrip"), Is.EqualTo(new[] { "DropAsync A 3" }), "a touch on the grip drags");
+            Assert.That(Calls("secondPointer"), Is.Empty, "a second finger ends the press");
+            Assert.That(Calls("menu"), Is.Empty, "a press in the column menu");
+            Assert.That(Flag("menu", "swallowed"), Is.False, "the menu item still gets its click");
+            foreach (JsonProperty gesture in result.EnumerateObject())
+                Assert.That(gesture.Value.GetProperty("clean").GetBoolean(), Is.True, $"{gesture.Name}: the marker and the classes are gone");
+        });
+    }
 }

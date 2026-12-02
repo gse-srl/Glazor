@@ -84,14 +84,20 @@ function TouchScroller(scrollable, s, touches) {
     self._addEvent = function (o, t, f, passive) {
         // Passive only where the handler cancels nothing: a preventDefault() from a passive listener is ignored with a
         // console error, and on document, body or window touch listeners are passive by default, so the flag is explicit.
-        if (o.addEventListener) o.addEventListener(t, f, { passive: passive === true });
-        else if (o.attachEvent) o.attachEvent('on' + t, f);
-        else o['on' + t] = f;
+        if (o.addEventListener)
+            o.addEventListener(t, f, { passive: passive === true });
+        else if (o.attachEvent)
+            o.attachEvent('on' + t, f);
+        else
+            o['on' + t] = f;
     };
     self._removeEvent = function (o, t, f) {
-        if (o.removeEventListener) o.removeEventListener(t, f, false);
-        else if (o.detachEvent) o.detachEvent('on' + t, f);
-        else o['on' + t] = null;
+        if (o.removeEventListener)
+            o.removeEventListener(t, f, false);
+        else if (o.detachEvent)
+            o.detachEvent('on' + t, f);
+        else
+            o['on' + t] = null;
     };
     // scrollable
     self._scrollableTStart = function (e) {
@@ -126,7 +132,8 @@ function TouchScroller(scrollable, s, touches) {
         var dx = (deltaX < -40) ? -1 : ((deltaX > 40) ? 1 : 0);
 
         if (dy != 0) self._touchPointY = e.touches[0].clientY;   // less than a row adds up with the next move
-        if (dx != 0) self._touchPointX = e.touches[0].clientX;
+        if (dx != 0)
+            self._touchPointX = e.touches[0].clientX;
 
         self._src.scrollBy(dx, dy);
         if (e.cancelable)   // once a native fling has started touchmove is no longer cancelable

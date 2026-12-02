@@ -18,6 +18,21 @@ public class NumberDef<VT> : ARangeDef<NumberDef<VT>, VT?> where VT : struct, IN
     /// <summary>The upper bound, included; null for none.</summary>
     public VT? To { get; set; }
 
+    static NumberDef()
+    {
+        // The types InputNumber binds, as FilterDefFactory gives them: the editor of another fails only when it opens
+        if (!typeof(int).IsAssignableFrom(typeof(VT))
+            && !typeof(long).IsAssignableFrom(typeof(VT))
+            && !typeof(short).IsAssignableFrom(typeof(VT))
+            && !typeof(float).IsAssignableFrom(typeof(VT))
+            && !typeof(double).IsAssignableFrom(typeof(VT))
+            && !typeof(decimal).IsAssignableFrom(typeof(VT))
+            )
+        {
+            throw new ArgumentException($"Not a supported type: {typeof(VT)}");
+        }
+    }
+
     /// <inheritdoc/>
     public override NumberDef<VT> Clone()
     {
@@ -32,10 +47,19 @@ public class NumberDef<VT> : ARangeDef<NumberDef<VT>, VT?> where VT : struct, IN
     public override bool MustIncludeNull() => IncludeNull;
 
     /// <inheritdoc/>
-    public override VT? GetFrom() => From;
+    public override VT? GetFrom() => From is VT from && VT.IsNaN(from) ? null : From;   // NaN is no bound
 
     /// <inheritdoc/>
-    public override VT? GetTo() => To;
+    public override VT? GetTo() => To is VT to && VT.IsNaN(to) ? null : To;
+
+    /// <inheritdoc/>
+    public override bool Includes(object? value)
+    {
+        // NaN is not a value to filter on: it passes as null does
+        if (value is VT v && VT.IsNaN(v))
+            return MustIncludeNull();
+        return base.Includes(value);
+    }
 
     private static readonly FilterDefRendererType<NumberDefRenderer<VT>> rendererType = new();
 

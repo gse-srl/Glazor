@@ -23,9 +23,9 @@
         <td><label for="@($"{IdPrefix}_to")">@Texts.Get(TextKeys.To): </label></td>
         <td><InputNumber id="@($"{IdPrefix}_to")" TValue="VT?" @bind-Value="FilterDef.To" style="text-align: right"/></td>
     </tr>
-    <tr> @* Just one message, it should be the same for both *@
+    <tr> @* the range message is on From only; To has one when it cannot be read *@
         <td>&nbsp;</td>
-        <td><ValidationMessage For="() => FilterDef.From" /></td>
+        <td><ValidationMessage For="() => FilterDef.From" /><ValidationMessage For="() => FilterDef.To" /></td>
     </tr>
     </table>
 </EditForm>
@@ -46,9 +46,15 @@
         {
             _lastFilterDef = FilterDef;
             if (_editContext != null)
+            {
                 _editContext.OnValidationRequested -= HandleValidationRequested;
+                _editContext.OnFieldChanged -= HandleFieldChanged;
+                _editContext.OnValidationStateChanged -= HandleValidationStateChanged;
+            }
             _editContext = new(FilterDef);
             _editContext.OnValidationRequested += HandleValidationRequested;
+            _editContext.OnFieldChanged += HandleFieldChanged;
+            _editContext.OnValidationStateChanged += HandleValidationStateChanged;
             _messageStore = new(_editContext);
             _editContext.Validate();
         }
@@ -58,17 +64,47 @@
     {
         GC.SuppressFinalize(this);
         if (_editContext != null)
+        {
             _editContext.OnValidationRequested -= HandleValidationRequested;
+            _editContext.OnFieldChanged -= HandleFieldChanged;
+            _editContext.OnValidationStateChanged -= HandleValidationStateChanged;
+        }
+    }
+
+    // The range is checked as the user types, so its message goes once it is fixed, not only at OK; and again when a box that
+    // could not be read is read, which raises no field change when it is read back at the value it kept
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs args) => CheckRange();
+
+    private void HandleValidationStateChanged(object? sender, ValidationStateChangedEventArgs args) => CheckRange();
+
+    private bool _checkingRange;
+
+    private void CheckRange()
+    {
+        if (_checkingRange)
+            return;   // its own notification comes back here
+        _checkingRange = true;
+        try
+        {
+            _editContext.Validate();
+            _editContext.NotifyValidationStateChanged();
+        }
+        finally
+        {
+            _checkingRange = false;
+        }
     }
 
     private void HandleValidationRequested(object? sender,
         ValidationRequestedEventArgs args)
     {
         _messageStore?.Clear();
-        if (FilterDef.From != null && FilterDef.To != null && FilterDef.From > FilterDef.To)
+        // a box that cannot be read keeps its last value, which the range would compare: its own message is enough
+        bool unread = _editContext.GetValidationMessages(new FieldIdentifier(FilterDef, nameof(FilterDef.From))).Any()
+            || _editContext.GetValidationMessages(new FieldIdentifier(FilterDef, nameof(FilterDef.To))).Any();
+        if (!unread && FilterDef.From != null && FilterDef.To != null && FilterDef.From > FilterDef.To)
         {
             _messageStore?.Add(() => FilterDef.From, Texts.Get(TextKeys.InvalidRange));
-            _messageStore?.Add(() => FilterDef.To, Texts.Get(TextKeys.InvalidRange));
         }
     }
 

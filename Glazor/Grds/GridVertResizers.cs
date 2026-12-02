@@ -66,7 +66,7 @@ public static class GridVertResizers
     }
 
     /// <summary>
-    /// As many rows of the grid's <c>RowHeight</c>, which must be set, as fit the grid's height, clamped to the range.
+    /// As many rows of the grid's <c>RowHeight</c>, 40 unless set, as fit the grid's height, clamped to the range.
     /// Once the grid is drawn, as many rows as fit by the heights the browser drew.
     /// </summary>
     /// <param name="heightRefStyles">We expect something like "height: 60vh"</param>

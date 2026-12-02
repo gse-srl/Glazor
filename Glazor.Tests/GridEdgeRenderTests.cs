@@ -7,13 +7,14 @@ using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using System.Reflection;
 
 namespace Glazor.Tests;
 
 /// <summary>
 /// The parts of the public surface no other test rendered: the host templates and column groups, the stabilizer, the
 /// ordered MultiSelGrid, the tree grid's memento and expansion, the timeout reaching the host, the column component's
-/// argument checks and the Anchor.
+/// argument checks, the Anchor, the wrapper grids' parameters and the touch scroller's default from the configuration.
 /// </summary>
 public class GridEdgeRenderTests
 {
@@ -388,6 +389,65 @@ public class GridEdgeRenderTests
             Assert.That(multi.FindAll("td.data.current"), Has.Count.EqualTo(1), "MultiSelGrid's current cell");
             Assert.That((treeMoved, tree.Instance.GetCurrentCol()), Is.EqualTo((true, "Level")), "Treegliaria");
             Assert.That(tree.FindAll("td.data.current"), Has.Count.EqualTo(1), "Treegliaria's current cell");
+        });
+    }
+
+    /// <summary>
+    /// The wrapper grids pass each value parameter they share with Grigliaria on to the Grigliaria inside, and start from its
+    /// defaults: one declared but not passed on would be taken and ignored.
+    /// </summary>
+    [Test]
+    public void WrapperGridsPassTheirParametersOnTest()
+    {
+        using BunitContext ctx = NewContext();
+        AssertPassedOn<MultiSelGrid<Product>, Product>(ctx, ("Model", ModelOf(2)), ("Spinner", new NoSpinner()),
+            ("SelectionModel", new SetSelectionModel<Product>()));
+        AssertPassedOn<Treegliaria<Node>, Node>(ctx, ("Model", Tree(null, new("root", 0, true), new("child", 1))));
+    }
+
+    // Another value than the default, for the parameter types the test sets; null for the others
+    private static object? Changed(object? value, Type type)
+    {
+        if (type == typeof(bool))
+            return !(bool)value!;
+        if (type == typeof(int))
+            return (int)value! + 3;
+        if (type == typeof(int?))
+            return ((int?)value ?? 0) + 3;
+        if (type == typeof(string))
+            return (string?)value + "x";
+        return null;
+    }
+
+    private static void AssertPassedOn<TWrapper, TItem>(BunitContext ctx, params (string Name, object Value)[] required)
+        where TWrapper : IComponent, new()
+    {
+        Grigliaria<TItem> defaults = new();
+        TWrapper wrapperDefaults = new();
+        var shared = typeof(Grigliaria<TItem>).GetProperties()
+            .Where(p => p.IsDefined(typeof(ParameterAttribute)) && Changed(p.GetValue(defaults), p.PropertyType) != null)
+            .Select(p => (Grid: p, Wrapper: typeof(TWrapper).GetProperty(p.Name)))
+            .Where(s => s.Wrapper?.IsDefined(typeof(ParameterAttribute)) == true)
+            .ToList();
+        var cut = ctx.Render(builder =>
+        {
+            int seq = 0;
+            builder.OpenComponent<TWrapper>(seq++);
+            foreach ((string name, object value) in required)
+                builder.AddAttribute(seq++, name, value);
+            foreach ((PropertyInfo grid, _) in shared)
+                builder.AddAttribute(seq++, grid.Name, Changed(grid.GetValue(defaults), grid.PropertyType));
+            builder.CloseComponent();
+        });
+        Grigliaria<TItem> inner = cut.FindComponent<Grigliaria<TItem>>().Instance;
+        string wrapper = typeof(TWrapper).Name.Split('`')[0];
+        Assert.Multiple(() =>
+        {
+            Assert.That(shared, Is.Not.Empty, wrapper);
+            Assert.That(shared.Where(s => !Equals(s.Grid.GetValue(defaults), s.Wrapper!.GetValue(wrapperDefaults))).Select(s => s.Grid.Name),
+                Is.Empty, $"{wrapper}'s defaults differ from Grigliaria's");
+            Assert.That(shared.Where(s => !Equals(s.Grid.GetValue(inner), Changed(s.Grid.GetValue(defaults), s.Grid.PropertyType)))
+                .Select(s => s.Grid.Name), Is.Empty, $"{wrapper} does not pass them on");
         });
     }
 
@@ -1551,5 +1611,260 @@ public class GridEdgeRenderTests
             Assert.That(model.IsFiltered(), Is.False, "the filters");
             Assert.That(model.GetSortedColumn(), Is.Null, "the sort");
         });
+    }
+
+    // ─────────────────────────── configuration ───────────────────────────
+
+    /// <summary>
+    /// A grid whose host sets no TouchScrollerEnabled takes it from Grigliaria:TouchScrollerEnabled in the configuration; one the
+    /// host sets wins.
+    /// </summary>
+    [Test]
+    public void TouchScrollerDefaultComesFromTheConfigurationTest()
+    {
+        bool? saved = TouchScrollerDefault.Enabled;
+        TouchScrollerDefault.Enabled = null;   // read once per process, and the tests before this one have read it
+        try
+        {
+            using BunitContext ctx = new();
+            ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+            ctx.Services.AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Grigliaria:TouchScrollerEnabled"] = "true" }).Build());
+            ctx.Services.AddLogging();
+            var unset = RenderGrid(ctx, ModelOf(2));
+            var off = RenderGrid(ctx, ModelOf(2), ps => ps.Add(g => g.TouchScrollerEnabled, false));
+            Assert.Multiple(() =>
+            {
+                Assert.That(unset.Instance.TouchScrollerEnabled, Is.True);
+                Assert.That(unset.FindComponent<TouchScroller>().Instance.Enabled, Is.True);
+                Assert.That(off.Instance.TouchScrollerEnabled, Is.False);
+            });
+        }
+        finally
+        {
+            TouchScrollerDefault.Enabled = saved;
+        }
+    }
+
+    private sealed record LayoutRow(string Code, string Name);
+
+    /// <summary>
+    /// The layout dialog's "show selected" acts on the selected columns its hidden list shows: one its filter hides leaves the
+    /// button disabled, and stays selected.
+    /// </summary>
+    [Test]
+    public async Task ShowSelectedLeavesAColumnTheHiddenListsFilterHidesTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        model.AddColumn("Alpha", new Column<LayoutRow, string>("Alpha") { ShownByDefault = false }, p => p.Name);
+        model.AddColumn("Beta", new Column<LayoutRow, string>("Beta") { ShownByDefault = false }, p => p.Name);
+        var cut = ctx.Render<Grigliaria<LayoutRow>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true));
+        await cut.InvokeAsync(() => cut.Instance.ShowLayoutDialogAsync());
+        var dialog = cut.FindComponent<LayoutDefDlg<LayoutRow>>();
+        var left = dialog.FindComponents<MultiSelGrid<LayoutDefDlg<LayoutRow>.ColumnInfo>>().Single(l => l.Instance.Model.GetRowCount() == 2);
+        var beta = Enumerable.Range(0, 2).Select(i => left.Instance.Model.GetItem(i)).Single(ci => ci.ColumnName == "Beta");
+        await cut.InvokeAsync(() => left.Instance.SelectionModel.Select(beta, true));
+        await cut.InvokeAsync(() => left.Instance.SetFilter("ColumnLabel", new DefaultDef { Value = "Alp" }));
+        dialog.Render();
+        Assert.Multiple(() =>
+        {
+            Assert.That(dialog.Find("button.moveFromLeft").HasAttribute("disabled"), Is.True, "nothing selected in view");
+            Assert.That(left.Instance.SelectionModel.SelectedCount(), Is.EqualTo(1), "Beta stays selected");
+        });
+    }
+    /// <summary>After a restore, a column added that the layout does not show raises no OnLayoutChanged, as without a restore.</summary>
+    [Test]
+    public async Task AHiddenColumnAddedAfterARestoreRaisesNoLayoutChangeTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        int raised = 0;
+        var cut = ctx.Render<Grigliaria<LayoutRow>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true).Add(g => g.OnLayoutChanged, () => raised++));
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(cut.Instance.CreateMemento()));
+        raised = 0;
+        await cut.InvokeAsync(() => model.AddColumn("Hidden", new Column<LayoutRow, string>("Hidden") { ShownByDefault = false }, p => p.Name));
+        cut.Render();
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code" }));
+            Assert.That(raised, Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>After a memento without a layout, a column added that the default layout does not show raises no OnLayoutChanged.</summary>
+    [Test]
+    public async Task AHiddenColumnAddedAfterARestoreWithoutALayoutRaisesNoLayoutChangeTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        int raised = 0;
+        var cut = ctx.Render<Grigliaria<LayoutRow>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true).Add(g => g.OnLayoutChanged, () => raised++));
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(new Memento(null, new Dictionary<string, AFilterDef>(), [])));
+        raised = 0;
+        await cut.InvokeAsync(() => model.AddColumn("Hidden", new Column<LayoutRow, string>("Hidden") { ShownByDefault = false }, p => p.Name));
+        cut.Render();
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code" }));
+            Assert.That(raised, Is.EqualTo(0));
+        });
+    }
+
+    /// <summary>
+    /// A memento saved before a fixed column existed is compared as the grid shows it, fixed column first: after its restore, a
+    /// column added that nothing shows raises no OnLayoutChanged.
+    /// </summary>
+    [Test]
+    public async Task AHiddenColumnAddedAfterAnOlderMementoRaisesNoLayoutChangeTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Name", new Column<LayoutRow, string>("Name"), p => p.Name);
+        int raised = 0;
+        var cut = ctx.Render<Grigliaria<LayoutRow>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true).Add(g => g.OnLayoutChanged, () => raised++));
+        Memento saved = cut.Instance.CreateMemento();   // no fixed column then
+        await cut.InvokeAsync(() => model.AddColumn("Code", new Column<LayoutRow, string>("Code") { Fixed = true }, p => p.Code));
+        cut.Render();
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(saved));
+        raised = 0;
+        await cut.InvokeAsync(() => model.AddColumn("Hidden", new Column<LayoutRow, string>("Hidden") { ShownByDefault = false }, p => p.Name));
+        cut.Render();
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Name" }));
+            Assert.That(raised, Is.EqualTo(0));
+        });
+    }
+
+    // Arranges its columns in code before its first render, as a subclass applying an arrangement of its own would
+    private sealed class EarlyArrangingGrid : Grigliaria<LayoutRow>
+    {
+        [Parameter] public string[]? Arrangement { get; set; }
+
+        private bool _done;
+
+        protected override void OnParametersSet()
+        {
+            base.OnParametersSet();
+            if (!_done && Arrangement != null)
+            {
+                _done = true;
+                SetColumnsToShow(Arrangement);
+            }
+        }
+    }
+
+    /// <summary>Columns to show set in code before the first render are what the grid shows, as OnLayoutChanged reported.</summary>
+    [Test]
+    public void ColumnsToShowSetBeforeTheFirstRenderAreKeptTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        model.AddColumn("Name", new Column<LayoutRow, string>("Name"), p => p.Name);
+        model.AddColumn("Upper", new Column<LayoutRow, string>("Upper"), p => p.Name.ToUpperInvariant());
+        int raised = 0;
+        var cut = ctx.Render<EarlyArrangingGrid>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Arrangement, new[] { "Upper", "Name" }).Add(g => g.OnLayoutChanged, () => raised++));
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Upper", "Name" }));
+            Assert.That(raised, Is.EqualTo(1), "reported once, not taken back");
+        });
+    }
+    // Restores before its first render, when the markup columns are not registered yet
+    private sealed class EarlyRestoringGrid : Grigliaria<LayoutRow>
+    {
+        [Parameter] public Memento? Saved { get; set; }
+
+        private bool _restored;
+
+        protected override void OnParametersSet()
+        {
+            base.OnParametersSet();
+            if (!_restored && Saved != null)
+            {
+                _restored = true;
+                RestoreMemento(Saved);
+            }
+        }
+    }
+
+    /// <summary>
+    /// A restore before the first render whose layout hides a markup column shown by default shows the restored layout once
+    /// the markup columns register: a restore is no arrangement of the host's, whose markup columns would be appended.
+    /// </summary>
+    [Test]
+    public void AnEarlyRestoreKeepsHiddenAMarkupColumnItsLayoutHidesTest()
+    {
+        using BunitContext ctx = NewContext();
+        static RenderFragment Columns() => builder =>
+        {
+            builder.OpenComponent<GridColumn<LayoutRow, string>>(0);
+            builder.AddAttribute(1, "Name", "Code");
+            builder.AddAttribute(2, "Property", (Func<LayoutRow, string>)(p => p.Code));
+            builder.CloseComponent();
+            builder.OpenComponent<GridColumn<LayoutRow, string>>(3);
+            builder.AddAttribute(4, "Name", "Name");
+            builder.AddAttribute(5, "Property", (Func<LayoutRow, string>)(p => p.Name));
+            builder.CloseComponent();
+            builder.OpenComponent<GridColumn<LayoutRow, string>>(6);
+            builder.AddAttribute(7, "Name", "Upper");
+            builder.AddAttribute(8, "Property", (Func<LayoutRow, string>)(p => p.Name.ToUpperInvariant()));
+            builder.CloseComponent();
+        };
+        Memento saved = new(new GridLayout(["Code", "Name"], []), new Dictionary<string, AFilterDef>(), []);   // Upper hidden
+        var cut = ctx.Render<EarlyRestoringGrid>(ps => ps.Add(g => g.Model, new DataGridModel<LayoutRow>([new("C1", "a")]))
+            .Add(g => g.Spinner, new NoSpinner()).Add(g => g.Layoutable, true).Add(g => g.ChildContent, Columns()).Add(g => g.Saved, saved));
+        Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Name" }));
+    }
+    /// <summary>
+    /// A restored layout that names no column the grid has, empty or saved under names since changed, shows the defaults, and
+    /// keeps showing them at a later column change, the new column appended, rather than that column alone.
+    /// </summary>
+    [Test]
+    public async Task ARestoredLayoutNamingNoColumnKeepsTheDefaultsTest([Values] bool stale)
+    {
+        string[] columnsToShow = stale ? ["Codice", "Nome"] : [];
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        model.AddColumn("Name", new Column<LayoutRow, string>("Name"), p => p.Name);
+        var cut = ctx.Render<Grigliaria<LayoutRow>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true));
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(new Memento(new GridLayout(columnsToShow, []), new Dictionary<string, AFilterDef>(), [])));
+        Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Name" }), "the restore");
+        await cut.InvokeAsync(() => model.AddColumn("Extra", new Column<LayoutRow, string>("Extra"), p => p.Name));
+        cut.Render();
+        Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Name", "Extra" }), "a column added");
+    }
+    /// <summary>
+    /// After columns to show set in code before the first render, a reset goes back to the columns the defaults show, whether a
+    /// column changed in between or not.
+    /// </summary>
+    [Test]
+    public async Task AResetAfterAnEarlyArrangementShowsTheDefaultsTest([Values] bool columnChanged)
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<LayoutRow> model = new([new("C1", "a")]);
+        model.AddColumn("Code", new Column<LayoutRow, string>("Code"), p => p.Code);
+        model.AddColumn("Name", new Column<LayoutRow, string>("Name"), p => p.Name);
+        var cut = ctx.Render<EarlyArrangingGrid>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true).Add(g => g.Arrangement, new[] { "Name" }));
+        if (columnChanged)
+        {
+            await cut.InvokeAsync(() => model.AddColumn("Extra", new Column<LayoutRow, string>("Extra"), p => p.Name));
+            cut.Render();
+        }
+        await cut.InvokeAsync(() => cut.Instance.RestoreMemento(null));
+        Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(columnChanged ? new[] { "Code", "Name", "Extra" } : new[] { "Code", "Name" }));
     }
 }

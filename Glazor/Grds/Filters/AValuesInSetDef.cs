@@ -21,6 +21,7 @@ public abstract class AValuesInSetDef<SELF, EVT, VT, KT> : AFilterDef<SELF, EVT>
     /// <summary><see cref="ValueToKeyExpr"/> compiled, for the filter applied in memory.</summary>
     public Func<VT, KT> ValueToKeyFn { get; }
 
+    /// <summary>A set of the keys <paramref name="valueToKeyExpr"/> gives the items of a collection column.</summary>
     /// <param name="alwaysInMemory">True keeps the filter in memory: see <see cref="AlwaysInMemory"/>.</param>
     /// <param name="valueToKeyExpr">Gives an item's key, which the selection holds.</param>
     public AValuesInSetDef(bool alwaysInMemory, Expression<Func<VT, KT>> valueToKeyExpr)

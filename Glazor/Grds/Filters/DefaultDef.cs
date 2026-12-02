@@ -70,7 +70,7 @@ public class DefaultDef : AValueDef<DefaultDef, string>
         Type type = ColumnType(pexpr);
         // Those types go through ToString(), as Includes does; a string, object or a custom type is cast whole to string
         Expression text = toStringTypes.Contains(Nullable.GetUnderlyingType(type) ?? type)
-            ? ToText(Expression.Convert(pexpr, type)) : Expression.Convert(pexpr, typeof(string));
+            ? ToText(Unboxed(pexpr)) : Expression.Convert(pexpr, typeof(string));
         Expression vexpr = string.IsNullOrEmpty(vv) ? Expression.Constant(true)  // null means accept all except nulls
             : Expression.Call(text, Contains ? containsMethod : startsWithMethod, ValueExpr(vv));
         if (type.IsValueType && Nullable.GetUnderlyingType(type) == null)

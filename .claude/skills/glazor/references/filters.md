@@ -22,6 +22,7 @@ editor appears without you doing anything.
 | `SetDef`, `DynaSetDef` | multi-select over a fixed or lazily-loaded value set. `SetDef` persists the values themselves: after a restore, a value type without value equality (not a string, a record, or a type overriding `Equals`) matches no row, so over entities use a `DynaSetDef` with a key. It persists its candidates too, so a restored one offers the values it was saved with: when they change over time, use a `DynaSetDef`, which reads them again each time its dialog opens |
 | `EFDistinctDef` | multi-select over the distinct values the column has in a query, read each time its dialog opens. Ready to use, with nothing to derive, and the column may hold a value type too. In `Glazor.EntityFrameworkCore`: see below |
 | `EFValuesInSetDef` | multi-select over a collection column, with dialog rows read from a query and shown in columns you give. Ready to use, with nothing to derive; the items may be a value type (ids). In `Glazor.EntityFrameworkCore`: see § A dialog with rows of its own |
+| `ListDistinctDef`, `ListValuesInSetDef` | the same two over values from a list rather than a query, the grid's own for an in-memory model: see below |
 | `AValuesInSetDef` subclasses | columns whose value is itself a collection — matches on intersection |
 
 The factory falls through to `DefaultDef` for anything it does not recognise, and the column keeps its own type, so a
@@ -49,6 +50,10 @@ grid.SetFilter("Price", null);                        // clear one
 IReadOnlyDictionary<string, AFilterDef> all = grid.GetFilters();
 grid.SetFilters(all);                                 // restore in bulk
 ```
+
+A definition set in code must be of the column's kind, the class of its `FilterDef` or of the factory's, or a class that one
+derives from, or `SetFilter` throws; a restore drops one of another kind. To filter with another definition, make it the
+column's `FilterDef`.
 
 With an `EFDataGridModel` and `EFProperty` columns these become `WHERE` clauses. With `Property` columns, or
 any list-backed model, they are applied in memory. An incrementally-read model still tests every row, as it reads it:
@@ -86,6 +91,10 @@ It implements `IWithInjectedParams` itself, so a restored memento keeps the sele
 column's own definition. `VT` is persisted: use a type System.Text.Json writes. With an allow-list in a
 `FilterDefFactory`, list the closed type, `typeof(EFDistinctDef<AppDbContext, Order, string>)`.
 
+Values from a list, the grid's own on an in-memory model: `ListDistinctDef<TGridItem, VT>`, in `Glazor.Grds.Filters`, the
+same with `ItemsFn` (the rows, `() => _orders`; the whole list, not the model's filtered view) and `ValueFn` (`o => o.Status`)
+in place of `DbContextFactoryFn`, `QueryFn` and `ColumnExpr`.
+
 Values from somewhere else: derive from `DistinctDef<SELF, VT>` and implement `RetrieveValuesAsync`, `Clone` and `Read`.
 
 ## A dialog with rows of its own
@@ -107,7 +116,9 @@ Over a collection whose rows come from EF, derive nothing: `EFValuesInSetDef<TDb
 expression and `startFull` in its constructor, and `DbContextFactoryFn`, `QueryFn` (the rows) and `RowKeyFn` (a row's key)
 as properties. Optional, as on `EFDistinctDef`: `ColumnsFn` (adds the dialog's columns, `(model, texts) =>
 model.AddColumn(...)`; without it one sorted column shows each row's `ToString()`). It implements
-`IWithInjectedParams`, so a restored one takes all of that, the key expression included, from the column's own.
+`IWithInjectedParams`, so a restored one takes all of that, the key expression included, from the column's own. Rows from a
+list: `ListValuesInSetDef<VT, RT, KT>`, in `Glazor.Grds.Filters`, the same with `RowsFn` (`() => _actors`) in place of
+`DbContextFactoryFn` and `QueryFn`.
 
 In every set whose dialog reads its values, every value selected means every value, those added later included: void with
 "Include null", any value but null without it. One value left out makes it the values selected only.
@@ -312,6 +323,10 @@ public ByCompanyRolesFDef InjectParamsInto(ByCompanyRolesFDef toBeInjected) => n
 Steps 4 and 5 are the ones that fail quietly. The definition the model applies is a clone of the one the dialog filled, so a
 `Clone` that leaves the new state out hands the model a definition without it; an `InjectParamsInto` that leaves it out
 does the same to every restored filter.
+
+State that filters rows on its own, such as a flag that leaves out zeros, also overrides `IsVoid` and
+`IsVoidButForNull` (`protected`): the second says the definition only leaves out null, and on a column that holds no
+null the grid drops such a filter as void, the new flag with it.
 
 That `base.Equals` call looks wrong and is not. `Serialized`'s own base, `AFilterDefSer`, *is* a record, so the
 compiler-generated `Equals` there supplies the null check, the `EqualityContract` comparison and the reference

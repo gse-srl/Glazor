@@ -1,4 +1,4 @@
-using Bunit;
+﻿using Bunit;
 using Glazor.Grds;
 using Glazor.Grds.Mdls;
 using Glazor.Misc;
@@ -67,7 +67,21 @@ public class ColumnWidthTests
     public void AllColumnsSizedShareTheFullWidthTest()
     {
         Assert.That(Render(33, 67), Is.EqualTo(new[] { "33%", "67%" }));
-        Assert.That(Render(10, 10, 10), Is.EqualTo(new[] { "33%", "33%", "33%" }));
+        Assert.That(Render(10, 10, 10), Is.EqualTo(new[] { "33.333333%", "33.333333%", "33.333333%" }));
+    }
+
+    /// <summary>
+    /// The sized columns' shares add up to their reserve, 100% here: points lost to rounding would go to every column, the
+    /// edge cells' fixed pixels included, which would then change width as the columns scroll.
+    /// </summary>
+    [Test]
+    public void TheSharesLoseNothingToRoundingTest()
+    {
+        foreach (int[] sizes in new[] { new[] { 8, 5, 6 }, new[] { 10, 30, 12, 10, 8, 10, 17 }, new[] { 9, 13, 16, 16, 14, 12, 9, 7 } })
+        {
+            double sum = Render(sizes).Sum(w => double.Parse(w.TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.That(sum, Is.EqualTo(100).Within(0.0001), string.Join(",", sizes));
+        }
     }
 
     /// <summary>
@@ -79,13 +93,12 @@ public class ColumnWidthTests
     public void AnAutoColumnLeavesTheSizedColumnsAProportionalShareTest()
     {
         // two sized (33, 67) plus one auto: 1 of 3 columns is unsized, so the sized ones get 67%
-        Assert.That(Render(33, 67, -1), Is.EqualTo(new[] { "22%", "44%", "auto" }));
+        Assert.That(Render(33, 67, -1), Is.EqualTo(new[] { "22.11%", "44.89%", "auto" }));
     }
 
     /// <summary>
     /// Three sized and three auto: half the columns carry no size, so the sized ones share half the width
-    /// and the rest is left to the auto columns. Asserted as a range rather than exact percentages,
-    /// because the point is that the total lands on the reserve without leaking points to truncation.
+    /// and the rest is left to the auto columns. The total lands on the reserve without leaking points to rounding.
     /// </summary>
     [Test]
     public void HalfAutoColumnsLeaveHalfTheWidthTest()
@@ -94,10 +107,9 @@ public class ColumnWidthTests
         Assert.Multiple(() =>
         {
             Assert.That(widths.Count(w => w == "auto"), Is.EqualTo(3), "the unsized columns render auto");
-            int sized = widths.Where(w => w != "auto")
-                              .Sum(w => int.Parse(w.TrimEnd('%')));
-            Assert.That(sized, Is.LessThanOrEqualTo(50), "the sized columns must not exceed their reserve");
-            Assert.That(sized, Is.GreaterThanOrEqualTo(47), "and must not lose points to truncation");
+            double sized = widths.Where(w => w != "auto")
+                                 .Sum(w => double.Parse(w.TrimEnd('%'), System.Globalization.CultureInfo.InvariantCulture));
+            Assert.That(sized, Is.EqualTo(50).Within(0.0001), "the sized columns take their reserve, no more and no less");
         });
     }
 
@@ -128,7 +140,7 @@ public class ColumnWidthTests
         {
             Assert.That(model.GetColumn(0).GetPreferredSize(), Is.EqualTo(20));
             Assert.That(model.GetColumn(1).GetPreferredSize(), Is.EqualTo(8));
-            Assert.That(EmittedWidths(grid), Is.EqualTo(new[] { "47%", "19%", "auto" }), "20:8 of the two thirds left beside the auto one");
+            Assert.That(EmittedWidths(grid), Is.EqualTo(new[] { "47.857143%", "19.142857%", "auto" }), "20:8 of the two thirds left beside the auto one");
         });
     }
 

@@ -129,6 +129,63 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
 
     internal SpinnerHelper _spinnerHelper = new();   // replaced by the tests with one on a short budget
 
+    private enum StopState
+    {
+        Running,
+        // A timeout the host handled: nothing is fetched or read until the user acts on the grid, as a getter of a paged model
+        // would run the query again on the circuit, outside the spinner
+        Stopped,
+        // Woken by the user: the next render's fetch goes to the first page and row, once read, as a setter would read before
+        Waking,
+    }
+
+    private StopState _stopState;
+
+    internal bool Stopped => _stopState == StopState.Stopped;
+
+    // The stopped grid's button wakes it, as if just opened; so do the host's dialog calls and the wrapper grids' own actions, whose
+    // handlers would read the model outside the spinner, and the model came back cold from the cancelled read. A size report
+    // reads nothing, and a stopped render may change the size: it neither wakes the grid nor is dropped
+    internal bool WakeIfStopped(object? arg)
+    {
+        if (_stopState == StopState.Running || arg is ResizeObserver.ResizeEvent)
+            return false;
+        if (_stopState == StopState.Stopped)
+        {
+            _stopState = StopState.Waking;
+            StateHasChanged();
+        }
+        return true;   // waking, the grid has no dialogs until the render the wake asked for
+
+    }
+
+    // The height a stopped grid keeps: the content's it last drew, none before it drew one
+    private protected string? GetStoppedStyle() => _contentHeight > 0 ? FormattableString.Invariant($"height: {_contentHeight}px") : null;
+
+    // As ComponentBase handles an event: the handler, a render, and another once an asynchronous handler completes
+    internal static Task InvokeThenRender(EventCallbackWorkItem callback, object? arg, Action render)
+    {
+        Task task = callback.InvokeAsync(arg);
+        bool awaited = task.Status != TaskStatus.RanToCompletion && task.Status != TaskStatus.Canceled;
+        render();
+        return awaited ? RenderOnCompletionAsync(task, render) : Task.CompletedTask;
+    }
+
+    private static async Task RenderOnCompletionAsync(Task task, Action render)
+    {
+        try
+        {
+            await task;
+        }
+        catch
+        {
+            if (task.IsCanceled)
+                return;
+            throw;
+        }
+        render();
+    }
+
     /// <summary>
     /// So the child component is drawn whenever the parent is drawn.
     /// trick https://stackoverflow.com/questions/67447396/blazor-statehaschanged-not-updating-child-components
@@ -211,6 +268,7 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
         {
             _reportNextStableItem |= _stableItem != null;
             _stableItem = default;   // the old model's row, though a row of the new one may have its key
+            _stopState = StopState.Running;   // the new model is not the one whose read timed out
         }
         model?.OnModelChanged += OnModelChangedHandler;
         if (model != null)
@@ -239,6 +297,16 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
         OnModelChanged?.Invoke(changeType);
     }
 
+    // A timeout the host handled stops the grid, wherever the fetch ran; false lets the exception propagate
+    private protected bool StopOnTimeout(GridTimeoutException e)
+    {
+        if (!Timeout(e))
+            return false;
+        _stopState = StopState.Stopped;
+        StateHasChanged();   // the dialogs, drawn before the render's fetch stopped it, go at the next
+        return true;
+    }
+
     /// <summary>Called when a fetch times out; returns what <see cref="OnTimeout"/> returns, false without one, to let the exception propagate.</summary>
     protected virtual bool Timeout(GridTimeoutException e)
     {
@@ -264,6 +332,8 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
 
     /// <summary>Records the component that registered <paramref name="columnName"/>, so the column goes when that component goes.</summary>
     protected internal void ColumnRegistered(string columnName, object owner) => _columnOwners[columnName] = owner;
+
+    private protected bool IsMarkupColumn(string columnName) => _columnOwners.ContainsKey(columnName);
 
     /// <summary>
     /// A markup column whose component was removed from the tree goes in the next render, once the markup columns have
@@ -298,6 +368,11 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
     {
     }
 
+    // Called when the columns changed, before the columns to show are computed and the layout change raised
+    private protected virtual void ColumnsCollected()
+    {
+    }
+
     /// <summary>Starts the render pass in which the markup columns register.</summary>
     protected void StartCollectingColumns()
     {
@@ -316,6 +391,7 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
             if (ReferenceEquals(_columnsModel, model))   // a column added in code since, checked as OnParametersSet checks a new model's
                 for (int i = 0; i < model.GetColumnCount(); i++)
                     ValidateColumn(model.GetColumnName(i), model.GetColumn(i));
+            ColumnsCollected();
             _columnsModel = model;
             _columnsVersion = modelVersion;
             ComputeColumnsToShow(true);
@@ -433,22 +509,30 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
         if (_horzDisplayedUnits < 0)
             _deltaIdx = 0;   // the header adds it to its column indexes
         IGridModel<TGridItem> model = GetModel();
-        if (model.RequiresFetch())
+        bool waking = _stopState == StopState.Waking;
+        if (waking)
+            _stopState = StopState.Running;   // the wake is for this render's fetch only
+        if (_stopState == StopState.Stopped)
+        {
+            // the render draws the frame only, with nothing read
+        }
+        else if (model.RequiresFetch())
         {
             try
             {
                 int version = model.GetDataVersion();
                 int startRow = -1;
+                bool firstRow = waking && !model.IsCurrentRowFrozen();   // during an edit the current row stays
                 var mres = _spinnerHelper.Monitor<(int, int)>(Spinner.RequireNotNull(), (ct) => Task.Run<(int, int)>(async () =>
                     {
                         await model.FetchRowsAsync(0, 0, ct);   // a cold model's first query and restore, under the token
                         int crowIdx = startRow = model.GetCurrentRow();   // the getter may query: under the spinner
                         int rowCount = model.GetRowCount();
-                        if (crowIdx < 0 && rowCount > 0)
+                        if ((crowIdx < 0 || firstRow) && rowCount > 0)
                         {
                             crowIdx = 0;
                         }
-                        int pageIdx = _pageIdx;
+                        int pageIdx = firstRow ? 0 : _pageIdx;
                         int pageSize = GetPageSize();
                         pageIdx = Math.Min(pageIdx, crowIdx);
                         if ((pageIdx + pageSize) <= crowIdx)
@@ -501,7 +585,7 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
             }
             catch (GridTimeoutException e)
             {
-                if (!Timeout(e))
+                if (!StopOnTimeout(e))
                     throw;
             }
         }
@@ -528,11 +612,12 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
     /// <summary>The model's column at <paramref name="columnIndex"/>, as the grid shows it: with the size its layout sets, if any.</summary>
     public virtual IColumn<TGridItem> GetColumn(int columnIndex) => GetModel().GetColumn(columnIndex);
 
-    /// <returns>the names of the columns the grid shows, in order, the fixed ones first. With a horizontal resizer only some
-    /// are in its window: <see cref="GetShownColumns"/>.</returns>
+    /// <summary>The names of the columns the grid shows, in order, the fixed ones first. With a horizontal resizer only some
+    /// are in its window: <see cref="GetShownColumns"/>.</summary>
     public abstract IEnumerable<string> GetColumnsToShow();
 
-    /// <param name="columnName">the column has been removed from the model</param>
+    /// <summary>Called when a column leaves the model.</summary>
+    /// <param name="columnName">The column that left.</param>
     protected virtual void ColumnRemovedFromModel(String columnName)
     {
     }
@@ -889,6 +974,8 @@ public abstract class AGrid<TGridItem> : ComponentBase, IGrid<TGridItem>, IAsync
     private async Task ApplyStableSelectionTimer()
     {
         _stabilizerTimer.Stop();
+        if (Stopped)
+            return;   // the current item would be read outside the spinner; the fetch after the stop starts the timer again
         await StabilizeItemAsync();
     }
 

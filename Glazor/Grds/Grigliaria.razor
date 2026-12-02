@@ -22,6 +22,17 @@
         @{
             EndCollectingColumns();
             SyncBeforeRendering();
+        }
+        @if (Stopped)
+        {
+            @* nothing is read until the user asks: the button takes the grid's place, at the height it last drew *@
+            <div class="stopped" style="@GetStoppedStyle()">
+                <button type="button" class="wake" @onclick="@(async evt => { WakeIfStopped(null); await FocusAsync(); })"><span class="glazor icon" aria-hidden="true"></span>@Texts.Get(TextKeys.Reload)</button>
+            </div>
+            <ResizeObserver ObservedRef="@vertHeightRef" OnResize='e => Resized(null, e.Height)'/>
+        }
+        else
+        {
             rowViewDlg?.GridSynced();
 
             IDataGridModel<TGridItem> model = GetModel();
@@ -77,9 +88,14 @@
                 for (int i = 0; i < columns.Length; i++) {
                     string? group = columns[i].GetGroupId();
                     if (group == null) {
-                        groupIds[groupIdx] = null;
-                        groupSpans[groupIdx] = 1;
-                        groupIdx++;
+                        if (groupIdx > 0 && oldGroup == null) {   // adjacent columns without a group form one
+                            groupSpans[groupIdx - 1]++;
+                        }
+                        else {
+                            groupIds[groupIdx] = null;
+                            groupSpans[groupIdx] = 1;
+                            groupIdx++;
+                        }
                     }
                     else if (!group.Equals(oldGroup)) {
                         groupIds[groupIdx] = group;
@@ -100,7 +116,6 @@
             int pageSize = GetPageSize();
             int headerRows = !ShowHeader ? 0 : ShowColumnGroups ? 2 : 1;   // aria-rowindex counts them; the rule row shown instead of a header is hidden
             int totalRows = model.GetRowCount();
-        }
         <table class="glazor grigliaria" aria-rowcount="@(totalRows == int.MaxValue ? "-1" : (Math.Max(totalRows, 1) + headerRows).ToString())" aria-label="@AriaLabel">   @* the "...empty..." row counts *@
             <colgroup>
                 <col width="@(EditableModel != null ? 44 : 20)"/>   @* room for Cancel and Post *@
@@ -117,9 +132,11 @@
                         columnsCount++;
                         int psize = colMD.GetPreferredSize();
                         // This column's share of the sized columns, scaled to the percentage those
-                        // columns collectively get.
+                        // columns collectively get; with decimals, or the points lost to rounding go to every
+                        // column, the edge cells' fixed pixels included, which then change width as the
+                        // columns scroll
                         String width = (psize < 0 || totPSize == 0) ?
-                            "auto" : (psize * pToDistrib / totPSize) + "%";
+                            "auto" : (psize * pToDistrib / (double)totPSize).ToString("0.######", System.Globalization.CultureInfo.InvariantCulture) + "%";
                         <col width="@width"/>
                     }
                 }}
@@ -128,7 +145,7 @@
                     <col width="10"/>
                 }
             </colgroup>
-            <thead>
+            <thead @ref="headRef">
                 @if (ShowColumnGroups && ShowHeader)
                 {
                     <tr @key="@("trg")" aria-rowindex="1">
@@ -155,30 +172,21 @@
                         @{{
                             IColumn<TGridItem> colMD;
                             int groupIdx = 0;
-                            int spans = 0;
                             for (int i = 0; i < columns.Length; i++)
                             {
                                 colMD = columns[i];
                                 string? groupId = groupIds[groupIdx];
                                 if (groupId == null)
                                 {
-                                    {
-                                        var param = new IGrid<TGridItem>.HCellTemplateParam(this, model, realColumnIndexes[i], colMD, 1, 2,
-                                            new ColumnPlace(firstNotFixedColIdx, GetDeltaColIdx() + i));
-                                        @if (HCellTemplate != null)
-                                        {
-                                            @HCellTemplate(param);
-                                        }
-                                        else
-                                        {
-                                            <DefaultHCell param="@param" />
-                                        }
-                                    }
-                                    if (++spans >= groupSpans[groupIdx])
-                                    {
-                                        groupIdx++;
-                                        spans = 0;
-                                    }
+                                    // Columns without a group sit under an empty cell, as under a group with no label, their
+                                    // headers in the second row: that row is never empty, and the header keeps its height
+                                    // whatever columns are in view. The cell is as tall as a group's label in its clamper, and
+                                    // fixed only above fixed columns alone
+                                    int gspan = groupSpans[groupIdx];
+                                    bool allFixed = columns.Skip(i).Take(gspan).All(c => c.IsFixed());
+                                    <td class="no-group @(allFixed ? "fixed" : "")" colspan="@gspan"><div class="glazor clamper"><div class="ellipsis">&nbsp;</div></div></td>
+                                    i += gspan - 1;
+                                    groupIdx++;
                                 }
                                 else
                                 {
@@ -199,7 +207,6 @@
                                     }
                                     i += gspan - 1;
                                     groupIdx++;
-                                    spans = 0;
                                 }
                             }
                             if (isHorzScrollable || showVScrollBar)
@@ -243,26 +250,17 @@
                                 </th>
                             }
                         }
-                        int groupIdx = 0;
-                        int spans = 0;
                         for (int i = 0; i < columns.Length; i++) {
                             colMD = columns[i];
-                            string? groupId = ShowColumnGroups ? groupIds[groupIdx] : "";
-                            if (groupId != null) {
-                                var param = new IGrid<TGridItem>.HCellTemplateParam(this, model, realColumnIndexes[i], colMD, 1, 1,
-                                    new ColumnPlace(firstNotFixedColIdx, GetDeltaColIdx() + i));
-                                @if (HCellTemplate != null)
-                                {
-                                    @HCellTemplate(param);
-                                }
-                                else
-                                {
-                                    <DefaultHCell param="@param" />
-                                }
+                            var param = new IGrid<TGridItem>.HCellTemplateParam(this, model, realColumnIndexes[i], colMD, 1, 1,
+                                new ColumnPlace(firstNotFixedColIdx, GetDeltaColIdx() + i));
+                            @if (HCellTemplate != null)
+                            {
+                                @HCellTemplate(param);
                             }
-                            if (++spans >= groupSpans[groupIdx]) {
-                                groupIdx++;
-                                spans = 0;
+                            else
+                            {
+                                <DefaultHCell param="@param" />
                             }
                         }
                         @if (!ShowColumnGroups && (isHorzScrollable || showVScrollBar))
@@ -571,22 +569,29 @@
         </table>
         <TouchScroller PageSize="@pageSize" ScrollableRef="@mainDivRef" Fingers="TouchScroller.FingerCount.Two"
             Enabled="@(TouchScrollerEnabled && !model.IsCurrentRowFrozen())" OnScrollBy="@(t => { ScrollBy(t.Dx, t.Dy); })"/>
+        if (Layoutable && ColumnDragEnabled && ShowHeader)
+        {
+            <ColumnDrag HeaderRef="@headRef" Enabled="@IsColumnDragActive()" OnDrop="ColumnDropped" OnScroll="ScrollWhileDragging"/>
+        }
         <ResizeObserver ObservedRef="@bodyRef" OnResize='e => { Resized(e.Width, null); Drawn(e.Height, null); }'/>
         <ResizeObserver ObservedRef="@vertHeightRef" OnResize='e => Resized(null, e.Height)'/>
         <ResizeObserver ObservedRef="@mainDivRef" OnResize='e => Drawn(null, e.Height)'/>
+        }
         </Defer>
     </CascadingValue>
 </div>
 
+@if (!Stopped) {   @* an open dialog goes with the grid: it would read the model outside the spinner *@
 <FilterDefDlg @ref="filterDefDlg" OnFormSubmit="evt => SetFilter(evt.ColumnName, evt.FilterDef)">
 </FilterDefDlg>
 
 <LayoutDefDlg TGridItem="TGridItem" @ref="layoutDefDlg">
 </LayoutDefDlg>
 
-@if (RowDialogEnabled) {
+if (RowDialogEnabled) {
     <RowViewDlg TGridItem="TGridItem" @ref="rowViewDlg">
     </RowViewDlg>
+}
 }
 
 </div>

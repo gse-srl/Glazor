@@ -29,19 +29,21 @@ public static class EqComparers
     /// <summary>Compares two hash sets by the items they hold, in any order: <see cref="HashSet{T}.CreateSetComparer"/>.</summary>
     public static IEqualityComparer<HashSet<T>> ForHashSet<T>()
     {
-        return HashSet<T>.CreateSetComparer();
+        IEqualityComparer<HashSet<T>> sets = HashSet<T>.CreateSetComparer();
+        return EqualityComparer<HashSet<T>>.Create(sets.Equals, s => s.Count);   // the BCL hashes with the default comparer, not the set's
     }
 
     /// <summary>Compares two sorted sets by the items they hold: <see cref="SortedSet{T}.CreateSetComparer()"/>.</summary>
     public static IEqualityComparer<SortedSet<T>> ForSortedSet<T>()
     {
-        return SortedSet<T>.CreateSetComparer();
+        IEqualityComparer<SortedSet<T>> sets = SortedSet<T>.CreateSetComparer();
+        return EqualityComparer<SortedSet<T>>.Create(sets.Equals, s => s.Count);   // as ForHashSet
     }
 
     /// <summary>Compares two sorted sets by the items they hold, each compared with <paramref name="itemsComparer"/>.</summary>
     public static IEqualityComparer<SortedSet<T>> ForSortedSet<T>(IEqualityComparer<T> itemsComparer)
     {
-        return SortedSet<T>.CreateSetComparer(itemsComparer);
+        return ForSet(itemsComparer);   // the BCL's ignores itemsComparer when comparing
     }
 
     /// <summary>

@@ -5,6 +5,7 @@ namespace Glazor.Grds.Mdls;
 /// <summary>A model over the members of an enum, one row per value with its description, for pick lists.</summary>
 public class EnumModel : DataGridModel<Enum>
 {
+    /// <summary>A model whose rows are the members of <paramref name="enumType"/>.</summary>
     /// <param name="enumType">The enum, nullable or not.</param>
     /// <param name="texts">The texts for the column label; the built-in ones without.</param>
     public EnumModel(Type enumType, IGlazorTexts? texts = null)

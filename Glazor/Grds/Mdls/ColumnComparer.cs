@@ -79,6 +79,7 @@ public static class PocoColumnComparer
                 + "Implement IComparable<T> or IComparable, set Sortable to false, or supply a comparer through GetComparerForColumn");
     }
 
+    /// <summary>Searches the rows sorted on a column for a value.</summary>
     /// <param name="list">The rows, sorted on the column.</param>
     /// <param name="model">The model that reads the column's value from a row.</param>
     /// <param name="columnIdx">The sorted column.</param>

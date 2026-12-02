@@ -1,4 +1,4 @@
-using Bunit;
+﻿using Bunit;
 using Glazor.Grds;
 using Glazor.Grds.Decs;
 using Glazor.Grds.Filters;
@@ -569,6 +569,24 @@ public class GridRenderTests
         return menu.FindComponents<Anchor>().Single(a => a.Find("a").TextContent.Trim() == text);
     }
 
+    /// <summary>Moving a column is a layout change: the column menu of a grid that is not layoutable has no Shift left or right.</summary>
+    [Test]
+    public async Task ColumnMenuShiftsOnlyOnALayoutableGridTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = RenderGrid(ctx, ModelOf(3), ps => ps.Add(g => g.ColumnsPopupEnabled, true));
+        var header = HeaderOf(cut, "Name");
+        var open = header.FindComponents<MouseAction>().Single(m => m.Instance.Type == MouseAction.MouseType.ContextMenu);
+        await cut.InvokeAsync(() => open.Instance.ProcessAsync(null, null, 10, 10, 0));
+        var menu = header.FindComponents<Popup>().Single(p => p.Instance.Class == "columnPopup" && p.Instance.IsVisible);
+        List<string> entries = menu.FindComponents<Anchor>().Select(a => a.Find("a").TextContent.Trim()).ToList();
+        Assert.Multiple(() =>
+        {
+            Assert.That(entries, Does.Not.Contain(GlazorTexts.Default.Get(TextKeys.ShiftLeft)).And.Not.Contain(GlazorTexts.Default.Get(TextKeys.ShiftRight)));
+            Assert.That(entries, Does.Contain(GlazorTexts.Default.Get(TextKeys.SortAscending)), "the rest of the menu stays");
+        });
+    }
+
     /// <summary>
     /// The column menu does what it says: Shift left is off on the first column that moves, Shift right swaps the column with
     /// the next one, Sort descending sorts the column descending, and Clear filter removes its filter.
@@ -578,7 +596,7 @@ public class GridRenderTests
     {
         using BunitContext ctx = NewContext();
         DataGridModel<Product> model = ModelOf(3);
-        var cut = RenderGrid(ctx, model, ps => ps.Add(g => g.ColumnsPopupEnabled, true));
+        var cut = RenderGrid(ctx, model, ps => ps.Add(g => g.ColumnsPopupEnabled, true).Add(g => g.Layoutable, true));
 
         Assert.That((await MenuEntryAsync(cut, "Name", TextKeys.ShiftLeft)).Instance.Disabled, Is.True, "Name is the first column that moves");
         await (await MenuEntryAsync(cut, "Name", TextKeys.ShiftRight)).Find("a").ClickAsync(new());
@@ -1741,7 +1759,7 @@ public class GridRenderTests
             Assert.That(model.GetRowCount(), Is.EqualTo(1));
             Assert.That(model.GetSortedColumn(), Is.EqualTo("Name (it)"));
             Assert.That(grid.Instance.GetColumn(model.GetColumnIndex("Name (it)")).GetPreferredSize(), Is.EqualTo(33));
-            Assert.That(grid.Markup, Does.Contain("Name (en)").And.Not.Contain("Name (it)"), "the header follows the label");
+            Assert.That(grid.Find("thead").TextContent, Does.Contain("Name (en)").And.Not.Contain("Name (it)"), "the header follows the label");
         });
     }
 

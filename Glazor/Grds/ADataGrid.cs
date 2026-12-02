@@ -71,6 +71,16 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     }
 #pragma warning restore BL0007 // Component parameters should be auto properties
 
+    /// <summary>
+    /// Lets the user move a column by dragging its header, on a <see cref="Layoutable"/> grid: a drop is a layout change, as a
+    /// move in the layout dialog is. Hovering the header's scroll arrows while dragging scrolls the columns.
+    /// </summary>
+    [Parameter]
+    public bool ColumnDragEnabled { get; set; } = true;
+
+    // Whether a header can be dragged now: a pending edit or insert holds the columns as the column menu does
+    internal bool IsColumnDragActive() => Layoutable && ColumnDragEnabled && !GetModel().IsCurrentRowFrozen();
+
     /// <inheritdoc/>
     public override IGridHorzResizer? GetHorzResizer() => HorzResizer;
 
@@ -94,9 +104,13 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     private Memento? _lastMemento;
     private bool _restoringLayout;
     private Dictionary<string, AFilterDef>? _pendingFilters;   // restored for columns not registered yet
+    private HashSet<string>? _filtersToDrop;   // of columns registered again unable to take their filter, or on which it is void
+    private bool _sortToDrop;   // the sorted column registered again with values that cannot be compared
     private SortedColumn? _pendingSort;
     private IDataGridModel<TGridItem>? _pendingModel;   // the model they wait on, unwrapped: the first one rendered after the restore
     private HashSet<string>? _knownColumns;   // the model's columns when the columns to show were last computed
+    private bool _arrangedEarly;   // the columns to show set in code before the first render
+    private (Memento? Memento, IDataGridModel<TGridItem> Model)? _heldRestore;   // a wrapper grid's, for a model this grid has not got yet
     private IDataGridModel<TGridItem>? _knownColumnsModel;
 
     private bool _shouldRender = true;
@@ -139,6 +153,21 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             _orgMemento = _orgMemento with { FiltersDefs = start.FiltersDefs, SorterColumns = start.SorterColumns };
         }
         _orgModel = model;
+        if (_heldRestore is { } held && ReferenceEquals(GetModel(), held.Model))
+        {
+            _heldRestore = null;
+            RestoreMemento(held.Memento);
+        }
+    }
+
+    // A wrapper grid restores for the model it has just built, which this grid gets only at the wrapper's next render: until
+    // then the restore would put the filters and sort on the model it replaces
+    internal void RestoreMementoFor(Memento? memento, IDataGridModel<TGridItem> model)
+    {
+        if (ReferenceEquals(GetModel(), model))
+            RestoreMemento(memento);
+        else
+            _heldRestore = (memento, model);
     }
 
     // A new wrapper over the same model, as a tree grid builds when its TreeColumn changes, is the same model
@@ -150,13 +179,25 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         return model;
     }
 
+    // The layout change the new columns raise sees the filters as this render leaves them, a memento saved there too
+    private protected override void ColumnsCollected()
+    {
+        ApplyPendingRestore();
+        DropFiltersTheColumnsNoLongerTake();
+    }
+
     /// <inheritdoc/>
     protected override void SyncBeforeRendering()
     {
         ApplyPendingRestore();   // at every render: a column may have registered during an edit, which refused it
+        DropFiltersTheColumnsNoLongerTake();
         base.SyncBeforeRendering();
         if (_orgMemento == null)
+        {
             _orgMemento = CreateMemento();
+            if (_orgMemento.Layout != null)   // the columns a reset goes back to are the defaults, not one arranged in code before
+                _orgMemento.Layout.columnsToShow = TidyColumnsToShow([]).ToList();
+        }
     }
 
     /// <summary>
@@ -255,7 +296,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                     }
                     catch (GridTimeoutException e)
                     {
-                        if (!Timeout(e))
+                        if (!StopOnTimeout(e))
                             throw;
                         return false;   // the end was not reached: a row there would be fetched again by the render
                     }
@@ -332,7 +373,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             ColumnsToShowChanged();
         }
     }
-    /// <returns>a copy of the current layout, it can be saved and restored later.<br/>null if none.</returns>
+    /// <summary>A copy of the current layout, to save and restore later; null if none.</summary>
     public GridLayout? GetLayout()
     {
         if (_layout == null)
@@ -349,6 +390,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     public void SetColumnsToShow(params IEnumerable<string> columnsToShow)
     {
         SetColumnsToShowImpl(columnsToShow, checkNames: true);
+        _arrangedEarly |= _knownColumns == null && !_restoringLayout;   // the host's own before the first render, not a restore's
         ColumnsToShowChanged();
     }
 
@@ -366,6 +408,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         var model = GetModel();
         List<string> arranged = GetColumnsToShow().ToList();
         SetColumnsToShowImpl([], checkNames: false);   // the columns shown by default
+        List<string> defaults = GetColumnsToShow().ToList();
         if (afterCollectingColumns)
         {
             // The original memento takes the defaults for the new column set, and keeps the sizes the grid started with
@@ -386,15 +429,27 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                 added = GetColumnsToShow().Where(c => !_knownColumns.Contains(c)).ToList();
                 SetColumnsToShowImpl(arranged.Where(c => model.GetColumnIndex(c) >= 0).Concat(added), checkNames: true);
             }
+            else if (!known && _arrangedEarly)
+            {
+                // an arrangement made in code before the first render, with the markup columns the defaults show appended
+                added = defaults.Where(c => !arranged.Contains(c) && IsMarkupColumn(c)).ToList();
+                SetColumnsToShowImpl(arranged.Where(c => model.GetColumnIndex(c) >= 0).Concat(added), checkNames: true);
+            }
+            _arrangedEarly = false;
             _knownColumns = Enumerable.Range(0, model.GetColumnCount()).Select(model.GetColumnName).ToHashSet();
             _knownColumnsModel = UnwrappedModel();
-            if (_lastMemento != null)
+            if (_lastMemento != null && _layout != null)   // a grid that is not layoutable restores no layout
             {
                 // Added columns take their place in the restored layout, or after it; the filters and the sort stay the user's
                 GridLayout? layout = _lastMemento.Layout?.Clone();
-                if (layout != null)
+                if (layout != null && layout.columnsToShow.Any(c => model.GetColumnIndex(c) >= 0))
                     layout.columnsToShow = layout.columnsToShow.Concat(added.Where(c => !layout.columnsToShow.Contains(c))).ToList();
-                RestoreLayout(layout);
+                else if (layout != null)
+                    layout.columnsToShow = defaults;   // none it names is here, as the restore showed: the defaults, with its sizes
+                else
+                    layout = new GridLayout(defaults, []);   // a memento without a layout restores the default one, to compare as any other
+                if (!RestoreLayout(layout, unlessSame: true) && !arranged.SequenceEqual(GetColumnsToShow()))
+                    LayoutChanged();   // the restored layout was in place already, but the columns shown changed
                 if (added.Count > 0)
                     KeepRestoredLayoutCurrent();
             }
@@ -419,9 +474,15 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
 
     private void SetColumnsToShowImpl(IEnumerable<string> columnsToShow, bool checkNames)
     {
-        var model = GetModel();
         if (checkNames)
             CheckColumnsToShow(columnsToShow);
+        _columnsToShow = TidyColumnsToShow(columnsToShow);
+    }
+
+    // As the grid shows them: the fixed columns first, the defaults for none given, each once
+    private IEnumerable<string> TidyColumnsToShow(IEnumerable<string> columnsToShow)
+    {
+        var model = GetModel();
         OrderedDictionary<string, NoValue> cols = new(model.GetColumnCount());
         {
             for (int i = 0; i < model.GetColumnCount(); i++)
@@ -447,7 +508,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                 cols.TryAdd(cname, NoValue.Value);
             }
         }
-        _columnsToShow = cols.Keys;
+        return cols.Keys;
     }
 
     /// <summary>Swaps the column shown at <paramref name="toShowIdx"/> with the one <paramref name="delta"/> places away, and keeps it in view.</summary>
@@ -466,6 +527,34 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         SetColumnsToShow(colsToShow);
         EnsureColumnIsShown(colsToShow[newIdx]);
         return Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// Moves a column shown before the one now at <paramref name="insertIdx"/> among the columns to show, or after the last for
+    /// their count, as a drop in the header does, never among the fixed ones, and keeps it in view: with a cell cursor it becomes
+    /// the current column.
+    /// </summary>
+    /// <returns>false when nothing moved: the column is fixed, not shown, or already there.</returns>
+    protected internal bool MoveColumnToShow(string columnName, int insertIdx)
+    {
+        List<string> cols = GetColumnsToShow().ToList();
+        int from = cols.IndexOf(columnName);
+        bool IsFixed(string name) => GetColumn(GetModel().GetColumnIndex(name)).IsFixed();
+        if (from < 0 || IsFixed(columnName))
+            return false;
+        int to = Math.Clamp(insertIdx, cols.TakeWhile(IsFixed).Count(), cols.Count);
+        if (to > from)
+            to--;   // the column leaves its place first
+        if (to == from)
+            return false;
+        cols.RemoveAt(from);
+        cols.Insert(to, columnName);
+        SetColumnsToShow(cols);
+        if (IsCellCursorEnabled())
+            SetCurrentCol(columnName);
+        else
+            EnsureColumnIsShown(columnName);
+        return true;
     }
 
     IEnumerable<string> ILayoutable<TGridItem>.GetColumnsToShow() => GetColumnsToShow();
@@ -500,10 +589,18 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             _lastMemento = UpdateMementoLayout(_lastMemento);
     }
 
-    private void RestoreLayout(GridLayout? layout)
+    private GridLayout Tidied(GridLayout layout)
+    {
+        GridLayout tidied = layout.Clone();
+        tidied.columnsToShow = TidyColumnsToShow(layout.columnsToShow).ToList();
+        return tidied;
+    }
+
+    // False when it set no layout: on a grid that is not layoutable, or with unlessSame when the layout was in place already
+    private bool RestoreLayout(GridLayout? layout, bool unlessSame = false)
     {
         if (_layout == null)
-            return;   // a grid that is not layoutable ignores a memento's layout, and still restores its filters and sort
+            return false;   // a grid that is not layoutable ignores a memento's layout, and still restores its filters and sort
         var model = GetModel();
         _restoringLayout = true;
         try
@@ -511,7 +608,10 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             GridLayout? pruned = layout?.Clone();   // the names shown are pruned, the sizes kept, as SetLayout keeps them
             if (pruned != null)
                 pruned.columnsToShow = pruned.columnsToShow.Where(cn => model.GetColumnIndex(cn) >= 0).ToList();
+            if (unlessSame && pruned != null && Tidied(pruned).Equals(GetLayout()))
+                return false;   // compared as the grid would show it: a memento outlives a column made fixed since
             SetLayout(pruned);
+            return true;
         }
         finally
         {
@@ -540,7 +640,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         }
     }
 
-    /// <returns>The model's column, in a <see cref="ColumnWrapper{TGridItem}"/> when the layout sets its size.</returns>
+    /// <summary>The model's column, in a <see cref="ColumnWrapper{TGridItem}"/> when the layout sets its size.</summary>
     public override IColumn<TGridItem> GetColumn(int columnIndex)
     {
         var model = GetModel();
@@ -586,20 +686,51 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         return iclazz1.IsAssignableFrom(iclazz0);   // the definition takes every value the column holds
     }
 
-    private void CheckFilter(IColumn<TGridItem> col, AFilterDef filterDef)
+    private void CheckFilter(string columnName, IColumn<TGridItem> col, AFilterDef filterDef)
     {
         if (!FilterMatchesColumn(col, filterDef))
             throw new ArgumentException("Invalid filter type, expected: " +
                 col.GetValueType() + " found: " + filterDef.GetValueType());
+        AFilterDef pdef = GetPredefinedFilterDef(columnName).FilterDef;
+        if (!IsOfColumnKind(filterDef, pdef))
+            throw new ArgumentException($"Invalid filter for column {columnName}, expected: {pdef.GetType()} found: {filterDef.GetType()}");
+    }
+
+    // The column's definition is of the filter's class: the same one, or one derived from it; an EnumDef over the same enum,
+    // which a column typed Enum does not tell
+    private static bool IsOfColumnKind(AFilterDef filterDef, AFilterDef columnDef) => filterDef.GetType().IsInstanceOfType(columnDef)
+        && (filterDef is not EnumDef enumDef || EnumOf(enumDef) == EnumOf((EnumDef)columnDef));
+
+    private static Type EnumOf(EnumDef def) => Nullable.GetUnderlyingType(def.EnumType) ?? def.EnumType;
+
+    // On a column that holds no null, a filter that only leaves out null filters nothing either
+    private bool IsVoidOn(int colIdx, AFilterDef filterDef) =>
+        filterDef.IsVoid() || (!GetModel().GetColumnInfo(colIdx).ValueCanBeNull() && filterDef.IsVoidButForNull());
+
+    // What a setter applies, null for a filter that filters nothing; programmer input, so what the column cannot take throws
+    private AFilterDef? PrepareFilter(string columnName, int colIdx, IColumn<TGridItem> col, AFilterDef filterDef)
+    {
+        if (filterDef.SelectsOutsideCandidates())   // before IsVoid, which drops them
+            throw new ArgumentException($"The filter for column {columnName} selects values that are not among its candidates");
+        CheckFilter(columnName, col, filterDef);   // before the void test: one of another kind throws, though it filters nothing
+        if (IsVoidOn(colIdx, filterDef))
+            return null;
+        // as a restore: a definition built without what the page supplies takes it from the column's own
+        if (filterDef is IWithInjectedParams && GetPredefinedFilterDef(columnName).FilterDef is IWithInjectedParams pdef
+            && pdef.InjectParamsInto(filterDef) is { } injected)
+            return injected;
+        return filterDef;
     }
 
     /// <summary>
     /// Filters the column with <paramref name="filterDef"/>; <c>null</c> or a void definition removes its filter. The other
-    /// columns' filters stay. A <see cref="DefaultDef"/> fits any column, any other definition must take the column's values.
+    /// columns' filters stay. The definition must be of the column's kind: of the class of the column's own <c>FilterDef</c>,
+    /// or of the one the filter factory gives it, or of a class that one derives from.
     /// </summary>
-    /// <exception cref="InvalidOperationException">The model is not filterable.</exception>
-    /// <exception cref="ArgumentException">The model has no such column, the column is not filterable, or the definition does
-    /// not take its value type.</exception>
+    /// <exception cref="InvalidOperationException">The model is not filterable, or a pending edit or insert holds the current
+    /// row.</exception>
+    /// <exception cref="ArgumentException">The model has no such column, the column is not filterable, the definition is not
+    /// of the column's kind, or it selects values that are not among its candidates.</exception>
     public void SetFilter(string columnName, AFilterDef? filterDef)
     {
         var model = GetModel();
@@ -613,39 +744,34 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             throw new ArgumentException("Not filterable: " + columnName, nameof(columnName));
         var definedFilters =
             new Dictionary<string, AFilterDef>(GetFilters());
-        if (filterDef == null || filterDef.IsVoid())
+        if (filterDef != null && PrepareFilter(columnName, colIdx, col, filterDef) is { } prepared)
         {
-            definedFilters.Remove(columnName);
-        }
-        else if (filterDef is DefaultDef)
-        {
-            // go on, this is an "untyped" filter
-            definedFilters[columnName] = filterDef;
+            definedFilters[columnName] = prepared;
         }
         else
         {
-            CheckFilter(col, filterDef);
-            definedFilters[columnName] = filterDef;
+            definedFilters.Remove(columnName);
         }
         model.ApplyFilters(definedFilters);
+        _pendingFilters?.Remove(columnName);   // the host's choice wins over the one a restore set aside
         StateHasChanged();
     }
 
-    /// <returns>the filter applied to the column, or null.</returns>
+    /// <summary>The filter applied to the column, or null.</summary>
     public AFilterDef? GetFilter(string columnName)
     {
         IReadOnlyDictionary<string, AFilterDef> res = GetModel().GetFilters();
         return res == null ? null : (res.TryGetValue(columnName, out var fdef) ? (AFilterDef)fdef : null);
     }
 
-    /// <returns>whether a filter is applied to the column.</returns>
+    /// <summary>Whether a filter is applied to the column.</summary>
     public bool HasFilter(string columnName)
     {
         IReadOnlyDictionary<string, AFilterDef> res = GetModel().GetFilters();
         return res != null && res.ContainsKey(columnName);
     }
 
-    /// <returns>a copy of the filters applied, by column name, that later changes leave as it is; empty when there are none.</returns>
+    /// <summary>A copy of the filters applied, by column name, that later changes leave as it is; empty when there are none.</summary>
     public IReadOnlyDictionary<string, AFilterDef> GetFilters()
     {
         IReadOnlyDictionary<string, AFilterDef>? res = GetModel().GetFilters();
@@ -653,10 +779,15 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     }
 
     /// <summary>
-    /// Replaces every filter. Programmer input, as <see cref="SetFilter"/>: an unknown column throws, and so does a definition
-    /// for a column that is not filterable; a null or void definition is left out. A persisted set that may name columns no
-    /// longer there goes through <see cref="RestoreMemento"/>.
+    /// Replaces every filter, those a restore set aside for columns not registered yet included. Programmer input, as
+    /// <see cref="SetFilter"/>: an unknown column throws, and so does a definition <see cref="SetFilter"/> refuses; a null or
+    /// void definition is left out. A persisted set that may name columns no longer there goes through
+    /// <see cref="RestoreMemento"/>.
     /// </summary>
+    /// <exception cref="InvalidOperationException">The model is not filterable, or a pending edit or insert holds the current
+    /// row.</exception>
+    /// <exception cref="ArgumentException">The model has no such column, or one of the definitions is refused as
+    /// <see cref="SetFilter"/> refuses it.</exception>
     public void SetFilters(IReadOnlyDictionary<string, AFilterDef> filters)
     {
         var model = GetModel();
@@ -676,20 +807,12 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                 AFilterDef? filterDef = entry.Value;
                 if (filterDef != null && !col.IsFilterable())
                     throw new ArgumentException("Not filterable: " + columnName, nameof(filters));
-                if (filterDef == null || filterDef.IsVoid())
-                    continue;
-                if (filterDef is DefaultDef)
-                {
-                    // go on, this is an "untyped" filter
-                }
-                else
-                {
-                    CheckFilter(col, filterDef);
-                }
-                definedFilters[columnName] = filterDef.Clone();
+                if (filterDef != null && PrepareFilter(columnName, colIdx, col, filterDef) is { } prepared)
+                    definedFilters[columnName] = prepared.Clone();
             }
         }
         model.ApplyFilters(definedFilters);
+        _pendingFilters = null;
         StateHasChanged();
     }
 
@@ -731,29 +854,36 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     /// <exception cref="ArgumentException">The model has no such column, or the column is not filterable.</exception>
     public async Task ShowFilterDialogAsync(string columnName, Action<FilterDefDlg.SubmitEvent>? onFormSubmit)
     {
-        if (GetModel().IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");   // the dialog's OK could not apply the filter
         if (!GetModel().IsFilterable())
             throw new InvalidOperationException("The model is not filterable");
         int colIdx = GetModel().GetColumnIndex(columnName);
-        if (colIdx >= 0 && !GetModel().GetColumn(colIdx).IsFilterable())   // before the factory, which throws for a type it cannot filter
+        if (colIdx < 0)
+            throw new ArgumentException("Not found: " + columnName, nameof(columnName));
+        if (!GetModel().GetColumn(colIdx).IsFilterable())   // before the factory, which throws for a type it cannot filter
             throw new ArgumentException("Not filterable: " + columnName, nameof(columnName));
+        if (WakeIfStopped(null))
+            return;   // a stopped grid has no dialogs
+        if (GetModel().IsCurrentRowFrozen())
+            throw new InvalidOperationException("A pending edit or insert holds the current row");   // the dialog's OK could not apply the filter
         (var col, var preDef) = GetPredefinedFilterDef(columnName);
         AFilterDef? def = GetFilter(columnName);
-        if (def == null)
+        // one of another kind, or selecting outside its candidates, set on the model: OK could not apply it
+        if (def == null || !IsOfColumnKind(def, preDef) || def.SelectsOutsideCandidates())
         {
             def = preDef.Clone();
         }
         else
         {
+            // what the page supplies from the column's definition now, which a column registered again may have replaced
             def = def.Clone();
+            def = (preDef as IWithInjectedParams)?.InjectParamsInto(def) ?? def;
         }
         var model = GetModel();
         bool nullableValue = model.GetColumnInfo(model.GetColumnIndex(columnName)).ValueCanBeNull();
         await filterDefDlg.ShowModalAsync(columnName, def, col.GetLabel(), onFormSubmit, nullableValue);
     }
 
-    /// <returns>The <c>FilterDefFactory</c> parameter, or <see cref="Filters.FilterDefFactory.Default"/> without one.</returns>
+    /// <summary>The <c>FilterDefFactory</c> parameter, or <see cref="Filters.FilterDefFactory.Default"/> without one.</summary>
     public FilterDefFactory GetFilterDefFactory()
     {
         return FilterDefFactory ?? Filters.FilterDefFactory.Default;
@@ -762,12 +892,68 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     /// <inheritdoc/>
     protected internal override void ValidateColumn(string columnName, IColumn<TGridItem> column)
     {
-        if (column.IsFilterable() && column.GetFilterDef() == null)   // as the filter dialog: the column's own definition comes first
+        if (GetModel().IsFilterable() && column.IsFilterable() && column.GetFilterDef() == null)   // as the filter dialog: the column's own definition comes first
         {
             FilterDefFactory deff = GetFilterDefFactory();
-            // Just to verify ...
-            deff.CreateDefinition(GetModel(), columnName, column);
+            // a factory of the host's own can give a definition that takes other values: its dialog's OK would throw
+            AFilterDef def = deff.CreateDefinition(GetModel(), columnName, column);
+            if (!FilterMatchesColumn(column, def))
+                throw new ArgumentException(
+                    $"The filter factory gives column {columnName} of type {column.GetValueType()} a definition of type {def.GetValueType()}");
         }
+        // as the setters refuse it: the dialog opens on it, and its OK would throw
+        if (column.IsFilterable() && column.GetFilterDef() is { } own && own.SelectsOutsideCandidates())
+            throw new ArgumentException($"The FilterDef of column {columnName} selects values that are not among its candidates");
+        var model = GetModel();
+        int colIdx = model.GetColumnIndex(columnName);
+        // only a filter the column took: a host's own on the model, of a kind the column never took, stays. One that only leaves
+        // out null, and filtered the column registered so far, is checked once this one is: a host's, void already, stays
+        if (colIdx >= 0 && GetFilter(columnName) is { } filter && TakesFilter(columnName, model.GetColumn(colIdx), filter)
+            && (!TakesFilter(columnName, column, filter) || (filter.IsVoidButForNull() && !IsVoidOn(colIdx, filter))))
+            (_filtersToDrop ??= []).Add(columnName);
+        // only a column that comes back with another type: one that keeps its type, its Sortable changed or not, the model
+        // compares as before, with a comparer of its own the grid cannot see
+        if (colIdx >= 0 && model.GetSortedColumn() == columnName && model.GetColumn(colIdx).GetValueType() != column.GetValueType()
+            && !CanCompareValues(column))
+            _sortToDrop = true;   // the model's sort would throw in the render
+    }
+
+    private static bool CanCompareValues(IColumn<TGridItem> col) => col.IsSortable() || PocoColumnComparer.CanCompare(col.GetValueType());
+
+    // Filterable, of the value type the filter takes and of the kind of the column's definition, its own or the factory's
+    private bool TakesFilter(string columnName, IColumn<TGridItem> col, AFilterDef filterDef) =>
+        col.IsFilterable() && FilterMatchesColumn(col, filterDef)
+            && IsOfColumnKind(filterDef, col.GetFilterDef() ?? GetFilterDefFactory().CreateDefinition(GetModel(), columnName, col));
+
+    // A column registered again unable to take its filter loses it, as a restore drops it: the user could no longer clear it,
+    // and one of another type throws in the render; one that only leaves out null goes when the column holds none. Its sort
+    // goes too when its values can no longer be compared
+    private void DropFiltersTheColumnsNoLongerTake()
+    {
+        var model = GetModel();
+        if (model.IsCurrentRowFrozen())
+            return;
+        if (_sortToDrop)
+        {
+            _sortToDrop = false;
+            int sortedIdx = model.GetSortedColumn() is { } sorted ? model.GetColumnIndex(sorted) : -1;
+            if (sortedIdx >= 0 && !CanCompareValues(model.GetColumn(sortedIdx)))
+                model.SetSortedColumn(null, true);
+        }
+        if (_filtersToDrop == null)
+            return;
+        Dictionary<string, AFilterDef> filters = new(GetFilters());
+        bool dropped = false;
+        foreach (string columnName in _filtersToDrop)
+        {
+            int colIdx = model.GetColumnIndex(columnName);
+            if (colIdx >= 0 && filters.TryGetValue(columnName, out AFilterDef? filter)
+                && (!TakesFilter(columnName, model.GetColumn(colIdx), filter) || IsVoidOn(colIdx, filter)))
+                dropped |= filters.Remove(columnName);
+        }
+        _filtersToDrop = null;
+        if (dropped)
+            model.ApplyFilters(filters);
     }
 
     /// <summary>Opens the layout dialog, as the header's layout button does.</summary>
@@ -776,6 +962,8 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     {
         if (GetLayout() == null)
             throw new InvalidOperationException("The grid is not layoutable");
+        if (WakeIfStopped(null))
+            return Task.CompletedTask;   // a stopped grid has no dialogs
         if (GetModel().IsCurrentRowFrozen())
             // as the header's button: the dialog's changes and filters are refused during an edit
             throw new InvalidOperationException("A pending edit or insert holds the current row");
@@ -792,6 +980,8 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     {
         if (!RowDialogEnabled)
             throw new InvalidOperationException("The row dialog is not enabled");
+        if (WakeIfStopped(null))
+            return Task.CompletedTask;   // the current row would be read outside the spinner
         IGridModel<TGridItem> model = GetModel();
         if (model.GetCurrentRow() < 0)
             throw new InvalidOperationException("No current row");
@@ -807,7 +997,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         HashSet<string> inView = [.. GetShownColumns()];
         for (int i = 0; i < model.GetColumnCount(); i++)
         {
-            IColumn<TGridItem> col = GetColumn(i);
+            IColumn<TGridItem> col = model.GetColumn(i);   // sizeless by its own size, not the layout's
             if (col.GetPreferredSize() != 0 && col.IsListedInRowDialog() && !inView.Contains(model.GetColumnName(i)))
                 return true;
         }
@@ -874,6 +1064,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             // before the layout changes: the filters would refuse it after
             throw new InvalidOperationException("A pending edit or insert holds the current row");
         _orgMemento ??= CreateMemento();   // an early restore must not become what a reset goes back to
+        _heldRestore = null;   // this restore replaces one held for a model to come
         _shouldRender = false;
         try
         {
@@ -882,14 +1073,17 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             _pendingFilters = null;
             _pendingSort = null;
             _pendingModel = null;
+            _arrangedEarly = false;   // the restored layout replaces an arrangement made before it
             var model = GetModel();
             memento ??= _orgMemento.RequireNotNull();   // the starting filters too can name a column that has left since
             var persistedFilters = memento.FiltersDefs ?? ImmutableDictionary<string, AFilterDef>.Empty;   // a store written by hand may leave them out
             OrderedDictionary<string, AFilterDef> filtersDefs = new(persistedFilters.Count);
             foreach (var en in persistedFilters)
             {
-                if (en.Value == null || en.Value.IsVoid())
-                    continue;   // a store written by hand may hold a column with no filter, or one that filters nothing
+                // a store written by hand may hold a column with no filter, or one that filters nothing; one selecting outside its
+                // candidates goes on to be dropped, before IsVoid trims it
+                if (en.Value == null || (!en.Value.SelectsOutsideCandidates() && en.Value.IsVoid()))
+                    continue;
                 int colIdx = model.GetColumnIndex(en.Key);
                 if (colIdx < 0)
                 {
@@ -900,7 +1094,6 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                 if (PrepareRestoredFilter(model, colIdx, en.Key, en.Value) is { } filterDef)
                     filtersDefs[en.Key] = filterDef;
             }
-            RestoreLayout(memento.Layout);
             model.ApplyFilters(filtersDefs);
             var sorted = memento.SorterColumns is { Count: > 0 } sorter ? sorter[0] : null;
             int sortedIdx = sorted == null ? -1 : model.GetColumnIndex(sorted.Name);
@@ -917,6 +1110,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                 }
                 model.SetSortedColumn(null, true);
             }
+            RestoreLayout(memento.Layout);   // last: OnLayoutChanged sees the filters and sort restored, a memento saved there too
         }
         finally
         {
@@ -935,15 +1129,26 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             Logger.LogWarning("Ignoring persisted filter for column no longer filterable: {Column}", columnName);
             return null;
         }
-        if (!FilterMatchesColumn(col, filterDef)
-            || (filterDef is DefaultDef && GetPredefinedFilterDef(columnName).FilterDef is not DefaultDef))   // a text filter, stale once the column has a definition of its own
+        if (!FilterMatchesColumn(col, filterDef))
         {
             Logger.LogWarning("Ignoring persisted filter of type {Filter} for column {Column} of type {Type}", filterDef.GetValueType(), columnName, col.GetValueType());
             return null;
         }
+        (_, var pdef) = GetPredefinedFilterDef(columnName);
+        if (!IsOfColumnKind(filterDef, pdef))   // stale once the column's definition is of another kind, its editor too
+        {
+            Logger.LogWarning("Ignoring persisted filter of type {Filter} for column {Column}, whose filter is now a {Current}", filterDef.GetType(), columnName, pdef.GetType());
+            return null;
+        }
+        if (filterDef.SelectsOutsideCandidates())   // as the setters refuse it; one read from JSON has dropped such values already
+        {
+            Logger.LogWarning("Ignoring persisted filter for column {Column}, which selects values that are not among its candidates", columnName);
+            return null;
+        }
+        if (IsVoidOn(colIdx, filterDef))
+            return null;
         if (filterDef is IWithInjectedParams)
         {
-            (_, var pdef) = GetPredefinedFilterDef(columnName);
             if ((pdef as IWithInjectedParams)?.InjectParamsInto(filterDef) is { } injected)
                 return injected;
             Logger.LogWarning("Ignoring persisted filter of type {Filter} for column {Column}, whose filter is now a {Current}", filterDef.GetType(), columnName, pdef.GetType());
@@ -961,7 +1166,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             Logger.LogWarning("Ignoring persisted sort for a model that cannot sort: {Column}", columnName);
             return false;
         }
-        if (col.IsSortable() || PocoColumnComparer.CanCompare(col.GetValueType()))
+        if (CanCompareValues(col))
             return true;
         Logger.LogWarning("Ignoring persisted sort for column whose values cannot be compared: {Column}", columnName);
         return false;

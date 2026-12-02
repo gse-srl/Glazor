@@ -18,6 +18,7 @@ public sealed record DistinctRowValue<VT>(VT Value);
 /// <typeparam name="VT">The type of the column's value.</typeparam>
 public abstract class DistinctDef<SELF, VT> : ADynaSetDef<SELF, VT, DistinctRowValue<VT>, VT> where SELF : DistinctDef<SELF, VT>
 {
+    /// <summary>A set of the column's values, read when its dialog opens.</summary>
     /// <param name="startFull">True selects every value, and lets every value that is not null pass until the values are read.</param>
     protected DistinctDef(bool startFull) : base(v => v, startFull)
     {
@@ -26,7 +27,7 @@ public abstract class DistinctDef<SELF, VT> : ADynaSetDef<SELF, VT, DistinctRowV
     /// <inheritdoc/>
     protected sealed override VT RowToKey(DistinctRowValue<VT> row) => row.Value;
 
-    /// <summary>The values to choose from, in any order: nulls and repeated values are left out.</summary>
+    /// <summary>The values to choose from, in any order: nulls, NaN and repeated values are left out.</summary>
     /// <param name="ct">The token given to <see cref="ADynaSetDef{SELF, VT, RT, KT}.PopulateAsync"/>.</param>
     protected abstract ValueTask<IEnumerable<VT?>> RetrieveValuesAsync(CancellationToken ct);
 
@@ -36,7 +37,7 @@ public abstract class DistinctDef<SELF, VT> : ADynaSetDef<SELF, VT, DistinctRowV
         List<DistinctRowValue<VT>> rows = [];
         foreach (VT? value in (await RetrieveValuesAsync(ct)).Distinct())
         {
-            if (value is not null)
+            if (value is not null && !IsNaN(value))   // "Include null" stands for both
                 rows.Add(new(value));
         }
         return rows;

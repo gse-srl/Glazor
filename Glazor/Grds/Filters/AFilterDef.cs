@@ -45,6 +45,18 @@ public abstract class AFilterDef : IEquatable<AFilterDef>
     public abstract bool IsVoid();
 
     /// <summary>
+    /// Whether the definition only leaves out null, being void otherwise: on a column that holds no null the grid takes it as
+    /// void and drops it. A subclass whose own state filters something overrides it with <see cref="IsVoid"/>.
+    /// </summary>
+    protected internal virtual bool IsVoidButForNull() => false;
+
+    // A selection the definition's own fixed candidates do not hold: a mistake in the code that built it
+    internal virtual bool SelectsOutsideCandidates() => false;
+
+    // NaN is not a value to filter on: a filter takes it as it takes null
+    private protected static bool IsNaN(object? value) => value is double d && double.IsNaN(d) || value is float f && float.IsNaN(f);
+
+    /// <summary>
     /// Determines whether the specified value is included by this filter definition.
     /// </summary>
     /// <param name="value">The value to check.</param>
@@ -123,6 +135,14 @@ public abstract class AFilterDef : IEquatable<AFilterDef>
     /// EF sends it as a parameter: a constant would be inlined into the SQL, and each value typed would compile a plan of its own.
     /// </summary>
     protected static Expression ValueExpr<T>(T value) => Expression.Field(Expression.Constant(new ValueBox<T>(value)), nameof(ValueBox<T>.Value));
+
+    // The column's value as its own type: EF translates a cast back from object as a CAST of the stored value, past a value converter
+    private protected static Expression Unboxed(InvocationExpression pexpr)
+    {
+        if (pexpr.Expression is LambdaExpression { Body: UnaryExpression { NodeType: ExpressionType.Convert } box } lambda && box.Type == typeof(object))
+            return Expression.Invoke(Expression.Lambda(box.Operand, lambda.Parameters), pexpr.Arguments);
+        return pexpr;
+    }
 
     private sealed class ValueBox<T>(T value)
     {

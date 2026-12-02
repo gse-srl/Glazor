@@ -89,7 +89,7 @@ search needs, querying the database as it goes.
 
 ### `DataGridModel<T>`
 
-The default for data you already have. The item must be a reference type (`where T : class`), as for every in-memory model: the current item is tracked through a nullable field, which a struct cannot leave empty. The same constraint applies to the value type of the set filters, `SetDef<VT>`, `DynaSetDef` and `DynaValuesInSetDef`: over a column that holds a value type, use a `DistinctDef` such as `EFDistinctDef`, whose dialog rows wrap the values; over a collection of value-type items, ids for instance, use `EFValuesInSetDef`, or derive from `ADynaValuesInSetDef`, whose rows are a class of their own.
+The default for data you already have. The item must be a reference type (`where T : class`), as for every in-memory model: the current item is tracked through a nullable field, which a struct cannot leave empty. The same constraint applies to the value type of the set filters, `SetDef<VT>`, `DynaSetDef` and `DynaValuesInSetDef`: over a column that holds a value type, use a `DistinctDef` such as `ListDistinctDef` or `EFDistinctDef`, whose dialog rows wrap the values; over a collection of value-type items, ids for instance, use `ListValuesInSetDef` or `EFValuesInSetDef`, or derive from `ADynaValuesInSetDef`, whose rows are a class of their own.
 
 ```csharp
 private readonly DataGridModel<Role> _model = new()
@@ -424,6 +424,13 @@ admits few rows costs many queries. A sort covers only the rows read so far, sor
 rows already on screen can move while the user pages; setting such a sort logs a warning. `EFProperty` pushes the
 work into SQL, over the whole table.
 
+**Reload after a column changes what it reads.** A sorted or filtered column whose `EFProperty` changes, as one the page
+switches from `r => r.Name` to `r => r.Code`, or one whose lambda reads state that changes, as `_lang == "it" ? r.NameIt :
+r.NameEn`, reads nothing again: the rows read keep the old order and filter, and the next pages follow the new one from
+the offset the old one counted, so rows come twice or never. After such a change, `_model.ApplyFilters(_model.GetFilters())`
+or `_model.ForceReload(true)` reads again. The model does not reload by itself, as a column under `@foreach` registers again
+at every render.
+
 **Filter values go as parameters.** A pushed-down filter sends its values as query parameters, so a value typed anew
 reuses the query's plan. A set filter's selection is a collection, which EF 10 on SQL Server sends as one parameter per
 value, and as one JSON parameter once the query would pass SQL Server's 2,100-parameter limit: leave
@@ -536,7 +543,10 @@ read a page at a time.
 The rows may be of different kinds, artists, albums and tracks say, projected to one DTO: give each kind's ids a range of its
 own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent's kind. The demo's EF tree page does so.
 
-- **Loading.** The grid reads under its spinner, as for `EFDataGridModel`, and a getter called first reads on its own.
+- **Loading.** The grid reads under its spinner, as for `EFDataGridModel`, and a getter called before any read builds the
+  first rows on its own. Past the rows read, `GetItem`, `GetTreeNode` and `GetValueAt` throw, as for
+  [a paged model of your own](#a-paged-model-of-your-own), while `GetCurrentItem` and `GetCurrentTreeNode` read up to the
+  current row.
   The tree operations, `SetExpandedAsync`, `ExpandAllAsync`, `CollapseAllAsync`, `ZoomInAsync`, `ZoomOutAsync` and expanding
   a "More…" row, read nothing themselves: they change what is expanded or zoomed, raise `OnModelChanged` and are done at once,
   and the grid's next render reads what they need, under the spinner, as `ApplyFilters` and `SetSortedColumn` leave a read to
@@ -547,7 +557,11 @@ own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent
   record, as on `EFDataGridModel`. `GoToAsync` too reads only the ancestors,
   through `ParentFn`. `IsFolderFn` false makes a row a leaf, with no expander and no query. A folder not read yet shows an expander; once read and empty it shows none.
 - **Filters** apply in memory to the rows read, every column alike. A folder stays shown, collapsed or not, while a row read
-  below it matches; a folder never expanded has nothing read below it, so only its own values count.
+  below it matches; a folder never expanded has nothing read below it, so only its own values count. A reload, by
+  `ForceReload` or `ReloadItemAsync`, reads again only the folders expanded: one collapsed then is as one never expanded, and
+  a folder kept by a match below it hides until the filter is cleared. The expander shows that a folder has children,
+  whether or not the filter shows any: a folder kept by its own values whose children the filter hides keeps its expander,
+  and opens on nothing.
 - **Virtual folders.** `VirtualChildrenFn(parent)`, null for the roots, returns rows of your own shown first among that
   parent's children: folders that group others, an "Unfiled" one say, which no table holds. Their keys share the key space,
   and their children come from `ChildrenQueryFn` as any folder's do, which switches on them; `ParentFn` returns one as it is,
@@ -559,7 +573,9 @@ own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent
   and a filter keeps a folder while it has more to read.
 - **Sort.** Each level is sorted in memory, siblings among themselves. A level read a page at a time, the roots or a folder's
   paged children, is sorted by the database when the sorted column is an `EFProperty`, so it stays paged; another column
-  reads all of it, to sort it in memory.
+  reads all of it, to sort it in memory. A level read whole before the sort is sorted in memory, with no query, even on an
+  `EFProperty`: where the database orders the column otherwise than .NET, an enum stored as its name or text under a
+  collation of its own, those levels and the ones the database sorts show their rows in the two orders.
 - **The current row** is put back by its path after a change, an expansion, a filter, a sort or a reload, the levels on it
   read as many pages as it takes, or on its nearest ancestor still shown.
 - **`ReloadItemAsync(rowIndex)`** reads the row again through its parent's query and its children when next shown;
@@ -668,7 +684,8 @@ A source other than EF Core, a web service or Dapper, is paged by a model derive
   which the spinner's budget cancels.
 - **`GetRowCount()`** returns `int.MaxValue` while the count is not known, and the exact count once a fetch has found the end.
   `GetCurrentRowCount()` and `GetDataView()` hold the rows read so far.
-- **`GetItem(rowIndex)`** throws `ArgumentOutOfRangeException` for a row not read yet, as the built-in models do; the grid
+- **`GetItem(rowIndex)`** throws `ArgumentOutOfRangeException` for a row not read yet, as `EFFolderModel` does, while
+  `EFDataGridModel` reads it instead; the grid
   takes an `IndexOutOfRangeException` too. With
   `IAsyncGridModel<T>` the grid's cell shows `...` for it instead of failing the render.
 - **`GetDataVersion()`** changes when a fetch adds rows, and **`SetCurrentRow`** raises the change with

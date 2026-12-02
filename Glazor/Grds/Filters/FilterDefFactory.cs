@@ -25,7 +25,8 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
     /// </summary>
     /// <param name="model">The data grid model.</param>
     /// <param name="columnName">The column's name.</param>
-    /// <param name="column">The column</param>
+    /// <param name="column">The column to define: read it from here, not from the model, which during a registration may still
+    /// hold the column it replaces.</param>
     /// <returns>An instance of <see cref="AFilterDef{T}"/>.</returns>
     public virtual AFilterDef CreateDefinition<TGridItem>(IDataGridModel<TGridItem> model, string columnName, IColumn<TGridItem> column)
     {
@@ -73,6 +74,12 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
         else if (typeof(bool).IsAssignableFrom(dataType))
         {
             return new BoolDef();
+        }
+        else if (dataType != typeof(string) && typeof(System.Collections.IEnumerable).IsAssignableFrom(dataType))
+        {
+            // an IQueryable, a list or an array: a text filter would match the type's name in memory, and the stored JSON, or
+            // nothing it can translate, on a database
+            throw new InvalidOperationException($"A collection column takes a FilterDef of its own, such as ListValuesInSetDef, or Filterable=false: {columnName}");
         }
         else
         {
@@ -125,9 +132,12 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
 
     internal static FilterDefFactory Reading => _reading ?? Default;
 
+    // The parser's default of 20 nodes refuses names TypeName writes for a definition over a few generic or nullable types
+    private static readonly System.Reflection.Metadata.TypeNameParseOptions typeNameOptions = new() { MaxNodes = 200 };
+
     // Type.GetType recurses once per nesting level of a name: a deep one overflows the stack and ends the process
     private static string CheckTypeName(string name) =>
-        System.Reflection.Metadata.TypeName.TryParse(name, out _) ? name : throw new JsonException("Not a type name, or one nested too deep");
+        System.Reflection.Metadata.TypeName.TryParse(name, out _, typeNameOptions) ? name : throw new JsonException("Not a type name, or one nested too deep");
 
     /// <inheritdoc/>
     public sealed override AFilterDef? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
@@ -167,6 +177,8 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
                     defType = GetDefType(CheckTypeName(dt)).RequireNotNull();
                     if (!typeof(AFilterDef).IsAssignableFrom(defType))
                         throw new InvalidCastException($"Not an AFilterDef: {defType}");
+                    if (!typeToConvert.IsAssignableFrom(defType))   // a property typed by a definition's own class, the serializer casting it after
+                        throw new JsonException($"Not a {typeToConvert}: {defType}");
                     break;
                 case "def":
                     if (defType == null)

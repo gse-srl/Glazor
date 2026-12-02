@@ -122,8 +122,12 @@ function ScrollBar(o, s, ev, isVertical) {
         self._disabled = !self._src.isEnabled();
         self._ratio = (self._src.getTotalSize() - self._src.getViewableSize()) / (self._trackSize - self._handleSize);
 
-        self._handle.ondragstart = function () { return false; };
-        self._handle.onmousedown = function () { return false; };
+        self._handle.ondragstart = function () {
+            return false;
+        };
+        self._handle.onmousedown = function () {
+            return false;
+        };
 
         // Event Binding Redirection
         self._removeEvent(self._parent, "mousedown", self._scrollbarClick);
@@ -147,15 +151,21 @@ function ScrollBar(o, s, ev, isVertical) {
         }
         if (self._disabled) {
             _addClass(self._track, "disabled");
-            if (self._handle) _addClass(self._handle, "disabled");
-            if (self._up) _addClass(self._up, "disabled");
-            if (self._down) _addClass(self._down, "disabled");
+            if (self._handle)
+                _addClass(self._handle, "disabled");
+            if (self._up)
+                _addClass(self._up, "disabled");
+            if (self._down)
+                _addClass(self._down, "disabled");
         }
         else {
             _removeClass(self._track, "disabled");
-            if (self._handle) _removeClass(self._handle, "disabled");
-            if (self._up) _removeClass(self._up, "disabled");
-            if (self._down) _removeClass(self._down, "disabled");
+            if (self._handle)
+                _removeClass(self._handle, "disabled");
+            if (self._up)
+                _removeClass(self._up, "disabled");
+            if (self._down)
+                _removeClass(self._down, "disabled");
         }
     };
 
@@ -185,14 +195,20 @@ function ScrollBar(o, s, ev, isVertical) {
     };
 
     self._addEvent = function (o, t, f) {
-        if (o.addEventListener) o.addEventListener(t, f, { passive: false });
-        else if (o.attachEvent) o.attachEvent('on' + t, f);
-        else o['on' + t] = f;
+        if (o.addEventListener)
+            o.addEventListener(t, f, { passive: false });
+        else if (o.attachEvent)
+            o.attachEvent('on' + t, f);
+        else
+            o['on' + t] = f;
     };
     self._removeEvent = function (o, t, f) {
-        if (o.removeEventListener) o.removeEventListener(t, f, false);
-        else if (o.detachEvent) o.detachEvent('on' + t, f);
-        else o['on' + t] = null;
+        if (o.removeEventListener)
+            o.removeEventListener(t, f, false);
+        else if (o.detachEvent)
+            o.detachEvent('on' + t, f);
+        else
+            o['on' + t] = null;
     };
     self._findComponent = function (c, o) {
         var kids = o.childNodes;
@@ -211,17 +227,23 @@ function ScrollBar(o, s, ev, isVertical) {
             return false;   // primary button only, as native scrollbars
         var target = e.target || e.srcElement;
 
-        if (_hasClass(target, "scrollBarUp")) self._scrollPrev(e);
-        else if (_hasClass(target, "scrollBarDown")) self._scrollNext(e);
-        else if (_hasClass(target, "scrollBarTrack")) self._scrollTrack(e);
-        else if (_hasClass(target, "scrollBarHandle")) self._scrollHandle(e);
+        if (_hasClass(target, "scrollBarUp"))
+            self._scrollPrev(e);
+        else if (_hasClass(target, "scrollBarDown"))
+            self._scrollNext(e);
+        else if (_hasClass(target, "scrollBarTrack"))
+            self._scrollTrack(e);
+        else if (_hasClass(target, "scrollBarHandle"))
+            self._scrollHandle(e);
 
         self._tempTarget = target;
         if (!self._selectSaved) {
             self._selectFunc = document.onselectstart;
             self._selectSaved = true;
         }
-        document.onselectstart = function () { return false; };
+        document.onselectstart = function () {
+            return false;
+        };
 
         self.eventHandler(target, "mousedown");
         self._addEvent(document, "mouseup", self._stopScroll, false);
@@ -289,7 +311,8 @@ function ScrollBar(o, s, ev, isVertical) {
 
         self._restoreSelect();
 
-        if (self._scrollTimer) window.clearInterval(self._scrollTimer);
+        if (self._scrollTimer)
+            window.clearInterval(self._scrollTimer);
         self.eventHandler(self._tempTarget, "mouseup");
         self._moveContent();
     };

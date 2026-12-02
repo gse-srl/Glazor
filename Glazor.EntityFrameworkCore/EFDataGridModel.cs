@@ -255,6 +255,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         return Math.Max(0, _pocos.RequireNotNull().Count - rowIndex);
     }
 
+    /// <summary>The rows read, with the sort and the filters applied.</summary>
     /// <returns>A snapshot list reflecting any sort order or filter applied, it is 
     ///   unmodifiable but can change if the backend collection changes.<br/>
     ///   Since the returned list may be backed by an OnDiskChunkedList do not use .ToList(), .ToArray(), etc on the result, you
@@ -921,7 +922,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         {
             var data = GetDataView();
             int res = PocoColumnComparer.BinarySearch(data, this, colIdx, value, _sortedAsc, comparator);
-            if (res >= 0 || ~res < data.Count || _allDataRead)   // ~res is the insertion point: before a loaded row means final
+            // ~res is the insertion point: before a loaded row means final; a sort in memory covers only the rows read
+            if (res >= 0 || ~res < data.Count || _allDataRead || SortsInMemory())
                 return res;
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Fetching rows because of incomplete search {size}. ", data.Count);

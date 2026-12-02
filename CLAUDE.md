@@ -118,9 +118,36 @@ unless it is fixed or has no label, and its `ShownInRowDialog` decides either wa
 always there, disabled while every column it lists is in view, with no current row or during an edit. Do not propose turning the
 dialog on by default, listing fixed or unlabelled columns by default, or hiding the button when it cannot be used.
 
+**A header shows the sort and the filter the user can act on.** The sort arrow with `aria-sort`, and the filter icon, are
+drawn only on a column that is `Sortable`, or `Filterable`: a sort or a filter set in code on a column the user cannot
+sort or filter shows nothing in its header, and telling the user is the host's part. Do not propose drawing either from
+the model's state on such a column, one without the other included.
+
 **A grid takes `Ctrl`+`←`/`→` only with a `HorzResizer`,** when they scroll its columns. Without one the grid leaves them
 to what is around it, as a general rule: the row dialog, whose list is such a grid, moves its row with them. Do not propose
 taking the two keys on every grid again, or a switch that turns them off for the dialog's list alone.
+
+**A column moves by drag only on a `Layoutable` grid with `ColumnDragEnabled`,** which is true by default, and by the column
+menu's Shift left and right only on a `Layoutable` grid: moving a column is a layout change, as in the layout dialog. Do not
+propose dragging or shifting on a grid that is not layoutable, or turning the drag off by default.
+
+**A drop moves the column, it does not swap it,** never among the fixed columns, and nothing moves during a pending edit. Past
+the columns in view, over the arrows, the row heading or the fixed columns, the drag scrolls. The zones are read from positions,
+not from the cell under the pointer, and a scroll step does not change the zone until the pointer moves: the columns change
+width as a step changes the set shown, and a narrow fixed column vanished under the pointer. Do not propose deciding by the
+element under the pointer.
+
+**`ColumnDrag` is public because Razor generates components public;** its empty partial in `ColumnDrag.razor.cs` only carries
+the class summary. Do not report it as an accidental export, or propose making it internal.
+
+**A host's `HCellTemplate` moves only if its `th` carries `data-glazor-col` and `data-glazor-col-idx`,** as grigliaria.md says.
+Do not propose making templates draggable without them.
+
+**A header that can move shows a grip at its left:** with a mouse on hover only, as a hint, and the whole header still drags;
+on a touch screen (`any-pointer: coarse`) always, with room kept for it, and only the grip starts a drag, so a pan can start on
+the rest of the header. The grip's `:active` style is what makes Chrome's touch adjustment take a touch near the sort link as
+the grip's; without it the touch goes to the link. Not yet tried on a real device. Do not propose the grip on every device, a
+drag from the whole header on touch, or dropping the `:active` rule as unused.
 
 **A markup column leaves the model when its component goes,** with its filter and its sort, at the next render
 (grigliaria.md § Columns); a grid torn down, and a model instance swapped out earlier, keep their columns. Do not propose
@@ -128,9 +155,58 @@ keeping a removed column's filter or sort, or removing it from every model the g
 
 **A restore follows grigliaria.md § Layout persistence.** `CreateMemento` saves the registered columns only: saving the
 set-aside filters, sort or layout place would keep stale names in the store for good. `PrepareRestoredFilter` drops a
-restored filter the user could not clear (a column not filterable, a reset included) and one that takes injected
-parameters its column's definition no longer injects. Do not propose saving what was set aside, keeping either kind of
-filter (on a reset too), or applying a restored injected filter as it is.
+restored filter the user could not clear (a column not filterable, a reset included), one of another kind than its column's
+definition, one selecting values outside its candidates and one that takes injected parameters its column's definition no
+longer injects. Do not propose saving what was set aside, keeping any of these filters (on a reset too), or applying a
+restored injected filter as it is.
+
+**The column's definition decides which filters it takes,** its own `FilterDef` or else the factory's: a filter must be of
+that definition's class or of a class it derives from. `SetFilter` and `SetFilters` throw for another kind, a text filter on
+a column with a definition of its own included, and a restore drops one with a warning, as for layouts. Do not propose
+accepting another kind in code, or a filter of a subclass on a column whose definition is the base: the host makes that
+definition the column's `FilterDef`.
+
+**The setters, the dialog and a restore treat a filter alike** (grigliaria.md § Filtering). On a column that holds no null,
+a filter whose only effect is to leave out null is void and dropped (`IsVoidButForNull`), but one of another kind still
+throws. A definition that takes injected parameters becomes, in the setters as in a restore, a clone of the column's own
+with the choices of the one given, so a column whose definition is a subclass keeps that class; `SetFilters` drops what a
+restore set aside too. The dialog opens on the column's own kind over a filter of another kind the model holds. A markup
+column that registers again unable to take its filter, not filterable or of another type, loses it, and one that only leaves
+out null goes when the column comes back holding none; a filter the host put on the model of a kind the column never took
+stays, of another type too: the docs tell the host to clear it before retyping the column. Do not propose keeping a
+null-only filter there, a setter that skips the injection, or dropping a host's model-level filter.
+
+**NaN counts as null** (grigliaria.md § Filtering): a range or a set passes it by `IncludeNull`, a NaN bound is no bound,
+and a `DistinctDef` does not offer it, so the user always sees such rows unless "Include null" is off. On a plain `double`
+or `float` column the box is hidden, so NaN passes the user's filters, and one set in code or restored with `IncludeNull`
+false hides it; the docs tell the host to type such a column `double?` or `float?`, or use `decimal`. Do not propose
+filtering on NaN as a value, or showing the box on non-nullable `double` and `float` columns.
+
+**A set's candidates decide its selection.** A `SetDef` built in code that selects a value its `AllValues` do not hold, an
+empty `AllValues` with a selection included, and an `EnumDef` that selects a value outside its enum's members are refused by
+the setters (`SelectsOutsideCandidates`), and as a column's `FilterDef` when it registers; a `SetDef` asked first, by
+`IsVoid`, `Equals` or a hash, fills itself from `AllValues` and drops such a value, so the setters then take it, which is
+accepted. A set whose candidates are read and come back empty is void, and values that left the database leave the
+selection: both are kept. A set that reads its values, built in code with every value selected one by one, stays a closed
+list, `startFull: true` being the way to take later values; a `SetDef` with every one of its `AllValues` selected is every
+value; `ListDistinctDef` and `ListValuesInSetDef` get no `KnownValues`, which would wipe a selection made before their list
+loads. Do not propose those changes.
+
+**`EnumDef` and `SetDef` read into the instance the deserializer built,** as `NumberDef`, `DateDef`, `BoolDef` and
+`DefaultDef` do, so a subclass comes back as itself; a restored set is explicit, never start-full. Do not propose building a
+fresh base-class object in their `Read`.
+
+**Six filter differences are documented, not fixed** (grigliaria.md § Filtering): text in a set compares by the
+database's collation when pushed down and exactly in memory, so an `EFDistinctDef` on a column filtered in memory can offer
+one spelling only; a `decimal` bound pushed down to SQL Server is rounded to the column's scale, a constant per value costing
+a plan each; infinity among a `DistinctDef`'s values needs `AllowNamedFloatingPointLiterals` to save; a dates-only subclass of
+`DateDef<DateTimeOffset>` ends a "To" 24 hours on at its offset, an hour off on the server's daylight-saving change day; a
+range on a value-converted column compares the stored values, right only when the converter keeps the order, and a text
+filter matches the stored value's text; a bound pushed down takes the column's SQL type, so a `DateTime` stored as `date`
+drops the bound's time, and on SQL Server a bound beyond a `decimal(p,s)` or a `datetime` makes the query fail. Do not
+propose a key comparer on the sets, `EF.Constant` bounds, leaving such values out, a time-zone-aware day end, casting the
+column back for a range or a text filter (the cast failed on ticks and typed ids, and rounded decimals on SQL Server), or
+reading the column's SQL type from the EF model to adjust the bounds, which a projected row does not allow.
 
 **A column with no `Name` is named after its first `Label`,** and keeps that name when the label changes; one passed must
 have a value, and under `@foreach` the docs ask for a `Name` or a `@key` (grigliaria.md § Columns). Do not propose renaming
@@ -145,7 +221,10 @@ do, or propose changes to `KeyAction` or the grids for them.
 
 **`FilterDefFactory` throws for numeric types `InputNumber` cannot bind** (`byte`, `uint`, `Half`, …). A
 filterable column of such a type is a configuration error; the consumer sets `Filterable="false"`. Fail-fast at
-registration is the intended behaviour, not a gap.
+registration is the intended behaviour, not a gap; a factory of the host's own that gives a definition not taking the
+column's values throws there too. So does a collection column with no `FilterDef`, an `IQueryable`, a list or an array:
+a text filter would match its type's name in memory and its stored JSON on a database. Do not propose a text filter for
+them.
 
 **A column's `FilterDef` stays typed,** `AFilterDef<VT>?`, so the compiler checks it against the column's type; a built-in
 definition is typed by the nullable type, as grigliaria.md states under `FilterDef`. Do not propose retyping `FilterDef` as
@@ -218,7 +297,13 @@ not propose enabling the box under a filter, or a select-all over the rows in vi
 
 **Comments.** Short, and never restating what the code or a name already says. Never a reference to a review
 report or a finding id: the code has to stand on its own for readers who never saw them. When a fix needs a
-rationale, state the mechanism in one line, not the history.
+rationale, state the mechanism in one line, not the history. The same holds for commit messages: they describe the change
+and its mechanism, with no finding id and no mention of a review.
+
+**Blocks go on several lines.** A braced block is never squeezed onto one line, in C# or in the `.razor.js` modules:
+`try {`, its body, `} catch {` and the comment each take a line of their own, not `try { … } catch { /* … */ }`. In the
+same way an `if`'s body goes on the line after the condition, never after it on the same line; one statement needs no
+braces. A one-line lambda inside a Razor attribute, such as `OnScrollTo="@(y => { ScrollTo(y); })"`, is fine.
 
 **Commit only when asked.** Commit or push only when the current message asks for it. An earlier request in the
 session that said "commit" does not carry over to the next one, and "do it", "fix it" or "do all" asks for the change, not
@@ -296,6 +381,10 @@ fine on any occasion. Do not propose exempting hover popups or letting a popup o
 clamper popup opened while the user types in a field takes the focus from it. That needs the mouse over an ellipsis while
 typing, which is not a real case. Do not propose giving the focus back, or opening hover popups without moving it.
 
+**The filter dialog's OK and Clear always apply.** With nothing changed, or Clear on a column with no filter, they still go
+through `SetFilter`, so a paged EF model reads its rows again down to the current one: the user asked to apply, and Cancel
+or Esc is the way out that reads nothing. Do not propose skipping the apply when the filters are unchanged.
+
 **Enter in the grid's search box is left to the browser.** The search popup takes Esc, closing itself before a host's own
 Escape action sees the key; Enter it does not handle, so inside a host form it submits the form, as in any text field. Do
 not propose taking Enter in the search popup.
@@ -316,12 +405,26 @@ do. Leaving Enter to every focused button in `KeyAction.razor.js` was applied an
 filter, so over a flat pre-order list a sort can move children under other parents and a filter can leave a child
 without its parent. That is left to the `ITreeGridModel` implementation, which decides what a filtered or sorted tree
 means for its data. `EFFolderModel` is one, for a tree in the database: it sorts each level among siblings and keeps a
-folder while a row read below it matches. An in-memory base implementation to start from is planned for a future release.
-Do not propose disabling sort or filter on tree columns, or tree-aware sorting in `TreeGridModel`, before then.
+folder while a row read below it matches. A reload reads again only the folders expanded, so under a filter a collapsed
+folder kept by a match below it hides, as data-models.md states; reading again the levels of collapsed folders read before
+was set aside. An in-memory base implementation to start from is planned for a future release. Do not propose disabling
+sort or filter on tree columns, tree-aware sorting in `TreeGridModel` before then, or keeping collapsed folders through a
+reload. A level read whole before a sort is sorted in memory even on a column the database sorts, so where the two orders
+differ, an enum stored as its name or a collation of its own, levels show the two orders (data-models.md): do not propose
+reading such a level again. The expander shows that a folder has children, filtered or not, so a folder kept by its own values whose children
+the filter hides keeps it and opens on nothing (data-models.md): do not propose hiding it by the filter.
+
+**An enum column is filtered by `EnumDef`, never by a set of distinct values.** `ADynaSetDef`, and so `DistinctDef`,
+`ListDistinctDef`, `EFDistinctDef` and `DynaSetDef`, refuses an enum value type with "Please use EnumDef" when it is built.
+`EnumDef` saves member names and restores an alias kept for a renamed member, where a set would save numbers unless the
+memento's options carry a `JsonStringEnumConverter`. A list of only the members the data holds is left to a later release.
+Do not propose lifting the refusal. A collection of enums takes a values-in-set filter, whose items are not the column's value.
 
 **Enums marked `[Flags]` are not supported by `EnumDef`.** Membership is exact: a combined value such as `A | B` is
 included only if that exact value is selected, so deselecting any member drops the rows that combine it. That is the
-supported behaviour, not a gap. Do not propose flag-aware membership, in memory or in the pushed-down predicate.
+supported behaviour, not a gap. With every member selected the filter is void, so a stored value the enum does not define
+passes, except with "Include null" off on a nullable column, as grigliaria.md states. Do not propose flag-aware membership,
+in memory or in the pushed-down predicate, or a rule for values outside the enum.
 
 **A restored `SetDef` offers the candidates it was saved with;** candidates that change are what `DynaSetDef` is for, as
 grigliaria.md states. Do not propose refreshing a restored `SetDef`'s candidates from the code.
@@ -330,6 +433,15 @@ grigliaria.md states. Do not propose refreshing a restored `SetDef`'s candidates
 differs, by `Equals`, from the same one after its dialog read the candidates with all of them still selected, though both
 filter the same rows: unpopulated it cannot know its candidates, and populated it needs the explicit set to select values
 added later. The cost is one extra memento save. Do not propose equality by meaning between the two.
+
+**A `DateDef<DateTimeOffset>` compares its bounds as instants.** `Equals` takes `DateTimeOffset`'s own, so a bound moved to
+the same instant at another offset is no change, and the memento keeps the form it was saved in. The rows filtered are the
+same, as the database compares instants too, and a bound takes the server's offset, so the forms differ only across a
+daylight-saving change or for a bound set in code. Do not propose comparing the offsets.
+
+**A `DateTime` column holding dates only takes a dates-only `DateDef` subclass from the host,** as grigliaria.md states under
+Filtering. The factory types the filter by the column's type, so the base `DateDef` asks for a time to the minute; a
+`DateOnly` column gets dates by itself. Do not propose guessing dates-only from the data.
 
 **A filter definition's subclass overrides `Clone`:** each built-in `Clone` builds its own type, as `AFilterDef.Clone` and
 grigliaria.md state. Do not propose cloning the runtime type (`MemberwiseClone`) in the built-ins.
@@ -341,8 +453,8 @@ refusing `DefaultDef` on them.
 
 **`DefaultDef` is for the columns that have no filter of their own.** The factory gives enums `EnumDef`, numbers
 `NumberDef`, dates and times `DateDef` and `bool` `BoolDef`; `DefaultDef` gets strings and the types with no definition
-(`Guid`, `TimeSpan`, `char`, `object`, custom types). A `DefaultDef` that a host forces on a type with its own
-definition, such as an enum, is a wrong usage of Glazor: it need not work, and its failures are not findings.
+(`Guid`, `TimeSpan`, `char`, `object`, custom types, but no collection). A `DefaultDef` that a host forces on a type with its own
+definition, such as an enum, is refused: `SetFilter` throws and a restore drops it.
 
 **The cell cursor is not meant to rest on a fixed column.** `SyncShownColumns` moves it off one on every render: with a
 `HorzResizer` into the scrolling window, without one to the first column that is not fixed. A click or ArrowLeft into

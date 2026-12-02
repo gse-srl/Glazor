@@ -17,7 +17,7 @@
     }
     <tr>
         <td colspan="3">
-            <MultiSelGrid @ref="gridRef" Model="Model" SelectionModel="SelectionModel">
+            <MultiSelGrid @ref="gridRef" Model="_listModel" SelectionModel="SelectionModel">
             </MultiSelGrid>
         </td>
     </tr>
@@ -28,6 +28,7 @@
     private MultiSelGrid<Enum> gridRef = null!;
 
     private EnumModel? _model;
+    private NotFilterableModel<Enum>? _listModel;
     /// <summary>The rows offered, which the dialog lists.</summary>
     public EnumModel Model { 
         get => _model.RequireNotNull();
@@ -49,6 +50,7 @@
         {
             _lastFilterDef = FilterDef;
             _model = new EnumModel(FilterDef.EnumType, Texts);
+            _listModel = new(_model);
             _selectionModel = FilterDef.CreateSetSelectionModel();
         }
     }

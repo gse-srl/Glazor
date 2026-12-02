@@ -63,13 +63,29 @@ public class DateDef<VT> : ARangeDef<DateDef<VT>, VT?> where VT : struct, ICompa
     public override VT? GetTo() => To;
 
     /// <summary>
-    /// A <see cref="To"/> on a whole minute, or on a whole day with a date input, covers that minute or day, as the editor picks
-    /// no finer: the range ends before the next one. A <see cref="To"/> set in code finer than that ends the range where it is.
+    /// A <see cref="To"/> on a whole minute, or on a whole day with a date input, or on a month's first day with a month input,
+    /// covers that minute, day or month, as the editor picks no finer: the range ends before the next one. A <see cref="To"/>
+    /// set in code finer than that ends the range where it is.
     /// </summary>
     protected override (VT? End, bool Excluded) GetEnd()
     {
         if (To is not VT to)
             return (To, false);
+        if (GetInputDateType() == InputDateType.Month)
+        {
+            // A month input picks a month's first day: the range ends before the next month; nothing lies past December 9999
+            switch (to)
+            {
+                case DateTime d when d.Day == 1 && d.TimeOfDay == TimeSpan.Zero:
+                    return d.Year == 9999 && d.Month == 12 ? (null, false) : ((VT)(object)d.AddMonths(1), true);
+                case DateTimeOffset d when d.Day == 1 && d.TimeOfDay == TimeSpan.Zero:
+                    return d.Year == 9999 && d.Month == 12 ? (null, false) : ((VT)(object)d.AddMonths(1), true);
+                case DateOnly d when d.Day == 1:
+                    return d.Year == 9999 && d.Month == 12 ? (null, false) : ((VT)(object)d.AddMonths(1), true);
+                default:
+                    return (To, false);
+            }
+        }
         TimeSpan unit = GetInputDateType() switch
         {
             InputDateType.DateTimeLocal or InputDateType.Time => TimeSpan.FromMinutes(1),

@@ -145,6 +145,7 @@ public interface IGridModel<TGridItem>
     [EditorBrowsable(EditorBrowsableState.Never)]
     public void UnsetColumn(AGrid<TGridItem> grid, string columnName);
 
+    /// <summary>The item at a row.</summary>
     /// <param name="rowIndex">The row's index.</param>
     /// <returns>The item object at the given index.</returns>
     /// <exception cref="ArgumentOutOfRangeException">A row out of range, as <see cref="GetValueAt"/> says.</exception>
@@ -165,7 +166,7 @@ public interface IGridModel<TGridItem>
     /// <returns>true even if they are both null</returns>
     public bool SameItem(TGridItem? item1, TGridItem? item2);
 
-    /// <returns>The current item, null if none.</returns>
+    /// <summary>The current item, null if none.</summary>
     public TGridItem? GetCurrentItem();
 
     /// <summary>
@@ -184,12 +185,14 @@ public interface IGridModel<TGridItem>
     /// <returns>The function that gives a row's key, or null when the rows have no key.</returns>
     public Func<TGridItem, object>? GetItemKeyFn();
 
+    /// <summary>The value of a column for an item.</summary>
     /// <param name="item">The item to extract value from.</param>
     /// <param name="columnIndex">The columnIndex which must be mapped to a property of the item
     ///     or to a computed value.</param>
     /// <returns>The column's value for <paramref name="item"/>.</returns>
     public object? GetValue(TGridItem item, int columnIndex);
 
+    /// <summary>The rows, with the sort and the filters applied.</summary>
     /// <returns>A read-only snapshot list reflecting any sort order or filter applied, it is 
     /// unmodifiable but can change if "back-end" collection or data changes.<br/>
     /// In case of paging, it contains only items already fetched, and its size must
@@ -200,6 +203,7 @@ public interface IGridModel<TGridItem>
     /// the system will not let load all data in memory by throwing an exception.</returns>
     public IReadOnlyList<TGridItem> GetDataView();
 
+    /// <summary>A number that changes whenever the rows change.</summary>
     /// <returns>The value must change any time one or more CRUD operations have been completed
     /// on the content model and after the model has been synchronized (see <see cref="Sync"/>).<br/>
     /// This can be used by wrapping models to update their state when the wrapped model

@@ -31,7 +31,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 
 | Namespace | Contents |
 | --- | --- |
-| `Glazor.Grds` | Grid components — `Grigliaria`, `Treegliaria`, `MultiSelGrid`, `GridColumn`, resizers, layout, `Scroller` and `TouchScroller` |
+| `Glazor.Grds` | Grid components — `Grigliaria`, `Treegliaria`, `MultiSelGrid`, `GridColumn`, resizers, layout, `Scroller`, `TouchScroller` and `ColumnDrag` |
 | `Glazor.Grds.Mdls` | Models, selection models, list types |
 | `Glazor.EntityFrameworkCore` | `EFDataGridModel` and friends, in the package of the same name |
 | `Glazor.Grds.Filters` | Filter definitions and the filter dialog |
@@ -118,7 +118,9 @@ folder expanded, skips a folder gone since, and moves a zoom on one to its neare
 candidate the selection model holds, so the header box is disabled while the grid is filtered. A row the selection model
 locks shows its box disabled and keeps its state: select-all, `Ctrl`+`Space` and a double-click leave it as it is.
 `CreateMemento` and `RestoreMemento` save and restore its layout, filters and sort, as on `Grigliaria`; the selection is the
-selection model's, and is not part of the memento.
+selection model's, and is not part of the memento. A restore comes after the first render, from `OnAfterRenderAsync` for
+instance: before it the inner grid does not exist, so the early restore a `Grigliaria` subclass may make from
+`OnParametersSet` throws here. The same holds for `Treegliaria`.
 
 ```razor
 <MultiSelGrid @ref="_gridRef" Model="_model" SelectionModel="_selection"
@@ -489,6 +491,13 @@ it.
                OnScrollBy="@(t => ScrollBy(t.Dx, t.Dy))" />
 ```
 
+`ColumnDrag` is the grid's column drag, rendered by `Grigliaria` on a `Layoutable` grid with `ColumnDragEnabled`. It watches
+the header `HeaderRef` names: a cell with `data-glazor-col` and `data-glazor-col-idx` is dragged, by a mouse anywhere on it, by a
+touch only on its `.glazor.icon.grip`. Left of the first such cell in
+view, over the fixed columns and the left arrow, a drag scrolls the columns left, and right of the last it scrolls them right; a
+drop there goes at that end of the columns in view. The drag itself stays in the browser; `OnDrop` reports the
+column and the place it goes before, and `OnScroll` takes one scroll step and says whether another can follow.
+
 ## Localization
 
 The texts the components show — button titles, dialog labels, the column menu entries — come from
@@ -543,11 +552,9 @@ A dark theme ships in the package. Link it after `glazor.css` to turn every Glaz
 <link href="_content/Glazor/glazor-dark.css" rel="stylesheet" />
 ```
 
-Two more light ones ship beside it, linked the same way in its place. `glazor-aurora.css` has a deep indigo header lit by
-a teal glow, soft violet for the current row, teal for the links and the main buttons and amber for the accents;
-`glazor-paper.css` has warm neutrals, ink blue for the current row and the main buttons and small capitals in the header.
-Each sets the properties below and adds a rule or two on the components' own `glazor` classes; the page's background
-stays yours (`#f6f7fb` suits Aurora, `#f7f3ea` Paper).
+One more light theme ships beside it, linked the same way in its place: `glazor-paper.css` has warm neutrals, ink blue
+for the current row and the main buttons and small capitals in the header. It sets the properties below and adds a rule
+or two on the components' own `glazor` classes; the page's background stays yours (`#f7f3ea` suits it).
 
 To follow the user's preference, or to theme a part of the page, copy its block under a media query or an ancestor's
 selector in your own stylesheet; a property set on an ancestor wins over the `:root` default for everything below it:
@@ -642,13 +649,14 @@ Smaller pieces a consuming project may reach for directly.
 | `ISelectionModelWithSelectAll<TGridItem>` | `Glazor.Grds.Mdls` | A selection model with `AllSelected`, `SelectAll` and `DeselectAll`: `MultiSelGrid` enables its select-all box only over one, as the `SetSelectionModelWithSelectAll` models are. |
 | `ADataGrid<TGridItem>.PredefinedFilter` | `Glazor.Grds` | What `GetPredefinedFilterDef(columnName)` returns: the column and the definition its filter starts from, its own `FilterDef` or else the one the grid's `FilterDefFactory` creates. |
 | `BoolDef.BoolValue` | `Glazor.Grds.Filters` | The `Value` of a `BoolDef`: `All`, the default, `False` or `True`, as in `new BoolDef { Value = BoolDef.BoolValue.True }`. |
-| `ARangeDef`, `AValueDef`, `ASetDef` | `Glazor.Grds.Filters` | The bases of the built-in definitions, a range (`NumberDef`, `DateDef`), a single value (`BoolDef`, `DefaultDef`) and a set (`EnumDef`, `DynaSetDef`), each with its `Includes` and its pushed-down predicate; a definition of your own derives from one of them, or from `AFilterDef<SELF, VT>`, and persists through a record derived from `AFilterDefSer`. |
-| `ADynaSetDef<SELF, VT, RT, KT>`, `DistinctDef<SELF, VT>`, `DistinctRowValue<VT>` | `Glazor.Grds.Filters` | `ADynaSetDef` is the set whose values are read when its dialog opens, with the type of the dialog's rows, `RT`, apart from the column's, `VT`: `DynaSetDef` is the one whose rows are the column's values. `DistinctDef` is the one whose rows wrap them, each in a `DistinctRowValue<VT>`, so the column may hold a value type; a subclass supplies the values, `RetrieveValuesAsync`, as `EFDistinctDef`, in `Glazor.EntityFrameworkCore`, does from a query. See [Offering the values a column has](grigliaria.md#offering-the-values-a-column-has). |
-| `ADynaValuesInSetDef<SELF, VT, RT, KT>`, `ADynaValuesInSetDefRenderer<SELF, VT, RT, KT>`, `DynaValuesInSetDefRenderer<SELF, VT, KT>` | `Glazor.Grds.Filters` | `ADynaValuesInSetDef` is the set over a collection column, `IQueryable<VT>`, whose values are read when its dialog opens, with the type of the dialog's rows, `RT`, apart from the items': `RowToKey` gives a row's key, which `ValueToKeyExpr` gives an item, and `VT` may be a value type. `DynaValuesInSetDef` is the one whose rows are the items, and `EFValuesInSetDef`, in `Glazor.EntityFrameworkCore`, the one whose rows a query gives, ready to use. A direct subclass names its own editor, a class deriving from `ADynaValuesInSetDefRenderer`, as `DynaValuesInSetDefRenderer` and `EFValuesInSetDefRenderer` do. See [A dialog with rows of its own](grigliaria.md#a-dialog-with-rows-of-its-own). |
+| `ARangeDef`, `AValueDef`, `ASetDef` | `Glazor.Grds.Filters` | The bases of the built-in definitions, a range (`NumberDef`, `DateDef`), a single value (`BoolDef`, `DefaultDef`) and a set (`EnumDef`, `DynaSetDef`), each with its `Includes` and its pushed-down predicate; a definition of your own derives from one of them, or from `AFilterDef<SELF, VT>`, and persists through a record derived from `AFilterDefSer`. A range pushed down compares with its type's own `>=` and `<=`, and a set with its key, which the database must be able to read, a number, a string or a `Guid`: over a type without the operators, or with a key of your own such as a record, register the column with `Property`, so the filter applies in memory. |
+| `ADynaSetDef<SELF, VT, RT, KT>`, `DistinctDef<SELF, VT>`, `DistinctRowValue<VT>` | `Glazor.Grds.Filters` | `ADynaSetDef` is the set whose values are read when its dialog opens, with the type of the dialog's rows, `RT`, apart from the column's, `VT`: `DynaSetDef` is the one whose rows are the column's values. `DistinctDef` is the one whose rows wrap them, each in a `DistinctRowValue<VT>`, so the column may hold a value type; a subclass supplies the values, `RetrieveValuesAsync`, as `ListDistinctDef` does from a list and `EFDistinctDef`, in `Glazor.EntityFrameworkCore`, from a query. See [Offering the values a column has](grigliaria.md#offering-the-values-a-column-has). |
+| `ADynaValuesInSetDef<SELF, VT, RT, KT>`, `ADynaValuesInSetDefRenderer<SELF, VT, RT, KT>`, `DynaValuesInSetDefRenderer<SELF, VT, KT>` | `Glazor.Grds.Filters` | `ADynaValuesInSetDef` is the set over a collection column, `IQueryable<VT>`, whose values are read when its dialog opens, with the type of the dialog's rows, `RT`, apart from the items': `RowToKey` gives a row's key, which `ValueToKeyExpr` gives an item, and `VT` may be a value type. `DynaValuesInSetDef` is the one whose rows are the items, `ListValuesInSetDef` the one whose rows a list gives and `EFValuesInSetDef`, in `Glazor.EntityFrameworkCore`, the one whose rows a query gives, both ready to use. A direct subclass names its own editor, a class deriving from `ADynaValuesInSetDefRenderer`, as `DynaValuesInSetDefRenderer`, `ListValuesInSetDefRenderer` and `EFValuesInSetDefRenderer` do. See [A dialog with rows of its own](grigliaria.md#a-dialog-with-rows-of-its-own). |
 | `FilterDefRendererType<T>`, `AFilterDefRenderer<TDef>` | `Glazor.Grds.Filters` | A definition's editor: `Renderer()` returns `new FilterDefRendererType<MyEditor>()`, and the filter dialog renders `MyEditor`, an `AFilterDefRenderer<TDef>`, with the definition as `FilterDef`, `NullableValue` for the "Include null" box and `DialogClosedToken`, a token cancelled when the dialog closes, for what the editor loads. It calls `ShownAsync` once the dialog is shown, and `Validate` before OK, which a `false` refuses. The built-in editors, `BoolDefRenderer`, `NumberDefRenderer`, `DateDefRenderer`, `DefaultDefRenderer`, `EnumDefRenderer`, `DynaSetDefRenderer`, `DistinctDefRenderer` and `DynaValuesInSetDefRenderer`, are the examples; `ADynaSetDefRenderer` is the base of the two before the last, for the editor of an `ADynaSetDef` of your own. |
 | `FilterDefDlg`, `LayoutDefDlg<TGridItem>`, `RowViewDlg<TGridItem>` | `Glazor.Grds.Filters`, `Glazor.Grds` | The grid's filter, layout and row dialogs, which a grid subclass reaches through its protected `filterDefDlg`, `layoutDefDlg` and `rowViewDlg`, the last one only with `RowDialogEnabled`; a host opens them with `ShowFilterDialogAsync`, `ShowLayoutDialogAsync` and `ShowRowDialogAsync`. |
 | `DefaultCell`, `DefaultHCell`, `DefaultGHCell`, `DefaultRowHeading`, `DefaultEmptyRow`, `DefaultCellEditor`, `EditEdge` | `Glazor.Grds.Decs` | The components the grid draws its cells with, each taking as `Param` what the matching template receives: a template draws `<DefaultCell Param="context"/>` to fall back to the grid's own cell, and they are the reference for the attributes a template supplies. `DefaultCell` also takes `Class` and `Style`, added to the cell's own, `ChildContent`, drawn in place of the value, and `MouseClickCancelBubble`, which stops a click on the cell from reaching the elements around it and cancels its default action. `DefaultCellEditor` is the editor of a cell in the row being edited, and `EditEdge` the Tab stop on each edge of the column window. |
-| `IDataGrid<TGridItem>` | `Glazor.Grds` | `IGrid` with what a grid over an `IDataGridModel` adds: the cell cursor, `GotoLastKnown`, the touch scroller, the horizontal resizer, `Layoutable` and `OnLayoutChanged`, the `FilterDefFactory` and `IsFiltered`. `ADataGrid` implements it, and `IGrigliaria` extends it. |
+| `IGrid<TGridItem>` | `Glazor.Grds` | What every grid has, over any `IGridModel`: `GetModel`, the page size and the vertical resizer, the header, row number, navigation and default buttons, the row and column popups, the header, group-header and empty-row templates with their parameter records, `OnModelChanged`, `OnTimeout`, the stable item and the `Spinner`. `AGrid` implements it, and `IDataGrid` extends it; like `IGrigliaria`, it may gain members in a later release. |
+| `IDataGrid<TGridItem>` | `Glazor.Grds` | `IGrid` with what a grid over an `IDataGridModel` adds: the cell cursor, `GotoLastKnown`, the touch scroller, the horizontal resizer, `Layoutable`, `ColumnDragEnabled` and `OnLayoutChanged`, the `FilterDefFactory` and `IsFiltered`. `ADataGrid` implements it, and `IGrigliaria` extends it; like `IGrigliaria`, it may gain members in a later release. |
 | `IGrigliaria<TGridItem>` | `Glazor.Grds` | What `Grigliaria`, `MultiSelGrid` and `Treegliaria` share, so host code can take any of them: the columns shown and the current column, the filters (`GetFilter`, `HasFilter`, `SetFilter`, `GetFilters`, `SetFilters`), `ShowFilterDialogAsync`, `ShowLayoutDialogAsync` and `ShowRowDialogAsync`, `FocusAsync`, `RepaintAsync`, the row-heading and cell templates and `OnDblClick`. It has no memento methods: each grid has its own. A grid of your own implements it by deriving from one of the three, as the interface may gain members in a later release. |
 | `ILayoutable<TGridItem>` | `Glazor.Grds` | What the layout dialog needs from a grid: its columns, those shown and their sizes, and the current column. |
 | `IGetter<PT, TProp>`, `IExprGetter<PT, TProp>` | `Glazor.Grds.Props` | A column's getter, as `IColumnInfo.Property` and `GetProperty` hand it out: `GetterFunc` reads the value; `IExprGetter` adds `GetterExpr`, the expression an EF model filters and sorts in the database. |

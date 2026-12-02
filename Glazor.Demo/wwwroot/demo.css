@@ -23,20 +23,7 @@ body.dark header.top {
     border-color: #4a505a;
 }
 
-/* the page under the Aurora and Paper themes */
-body.aurora {
-    background: #f6f7fb;
-    color: #1e1b3a;
-}
-
-body.aurora header.top {
-    border-color: #e2dff5;
-}
-
-body.aurora a {
-    color: #0b625b;
-}
-
+/* the page under the Paper theme */
 body.paper {
     background: #f7f3ea;
     color: #2b2620;
@@ -200,16 +187,6 @@ body.dark .track-panel {
     --field-border: #4a505a;
 }
 
-body.aurora .track-panel {
-    --panel-bg: #ffffff;
-    --panel-border: #e2dff5;
-    --panel-shadow: 0 1px 2px rgba(46, 42, 107, 0.08), 0 6px 18px rgba(46, 42, 107, 0.1);
-    --panel-muted: #625f88;
-    --panel-new: #c2410c;
-    --field-bg: #ffffff;
-    --field-border: #d9d5f5;
-}
-
 body.paper .track-panel {
     --panel-bg: #fffdf8;
     --panel-border: #ddd2bc;
@@ -251,11 +228,6 @@ body.paper .track-panel {
 
 body.dark .track-panel .cover {
     color: #c9d6ff;
-}
-
-body.aurora .track-panel .cover {
-    background: #2e2a6b;
-    color: #7ef0e0;
 }
 
 .track-panel .title {

@@ -23,6 +23,9 @@ public abstract class AValueDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : AV
     }
 
     /// <inheritdoc/>
+    protected internal override bool IsVoidButForNull() => GetValue() == null;
+
+    /// <inheritdoc/>
     public override bool Includes(object? value)
     {
         if (value == null)
@@ -41,7 +44,7 @@ public abstract class AValueDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : AV
     protected override Expression CreatePredicateImpl<TGridItem>(InvocationExpression _pexpr)
     {
         VT? vv = GetValue();
-        UnaryExpression pexpr = Expression.Convert(_pexpr, typeof(VT));
+        UnaryExpression pexpr = Expression.Convert(Unboxed(_pexpr), typeof(VT));
         Expression vexpr = vv == null ? Expression.Constant(true)  // null means accept all except nulls
             : ExprUtils.NullableExpression(pexpr, ValueExpr(vv), Expression.Equal);
         if (!ExprUtils.IsNullable(GetValueType()))

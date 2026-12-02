@@ -18,6 +18,7 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
     /// <summary><see cref="ValueToKeyExpr"/> compiled, for the filter applied in memory.</summary>
     public Func<VT, KT> ValueToKeyFn { get; }
 
+    /// <summary>A set of the keys <paramref name="valueToKeyExpr"/> gives the column's values.</summary>
     /// <param name="valueToKeyExpr">Gives a value's key, which the selection holds.</param>
     public ASetDef(Expression<Func<VT, KT>> valueToKeyExpr)
     {
@@ -40,7 +41,7 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
     /// <inheritdoc/>
     public override bool Includes(object? value)
     {
-        if (value == null)
+        if (value == null || IsNaN(value))
             return MustIncludeNull();
         IReadOnlySet<KT> selected = GetSelected();
         return selected.Contains(ValueToKeyFn.Invoke((VT)value)) || SelectsAll();   // SelectsAll compares the sets: only for a value not selected
@@ -59,7 +60,7 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
             return Expression.NotEqual(_pexpr, Expression.Constant(null, _pexpr.Type));
         IReadOnlySet<KT> selected = GetSelected();
         // value = (VT)_pexpr
-        UnaryExpression value = Expression.Convert(_pexpr, typeof(VT));
+        UnaryExpression value = Expression.Convert(Unboxed(_pexpr), typeof(VT));
         // pexpr = (KT)valueToKeyExpr.Invoke(value)
         UnaryExpression pexpr = Expression.Convert(Expression.Invoke(ValueToKeyExpr, value), typeof(KT));
         // vexpr = selected.Contains(pexpr())

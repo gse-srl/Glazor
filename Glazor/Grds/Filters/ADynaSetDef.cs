@@ -12,6 +12,8 @@ namespace Glazor.Grds.Filters;
 /// the column's values; <see cref="DistinctDef{SELF, VT}"/> the one where each row wraps a value, so that the column need not
 /// hold a reference type.
 /// <typeparamref name="KT"/> is persisted with the memento's options: use a type System.Text.Json writes, such as a record;
+/// on a column the database filters it must be a key the database can read, a number, a string or a Guid, so a column keyed
+/// by a record is registered with <c>Property</c>, to filter in memory;
 /// a ValueTuple keeps its items in fields, which it skips unless IncludeFields is set.
 /// </summary>
 /// <typeparam name="SELF">The concrete type deriving from this class.</typeparam>
@@ -39,12 +41,16 @@ public abstract class ADynaSetDef<SELF, VT, RT, KT> : ASetDef<SELF, VT, KT> wher
             throw new ArgumentException($"Please use EnumDef for: {type}");
     }
 
+    /// <summary>A set whose candidates are read when its dialog opens.</summary>
     /// <param name="valueToKeyExpr">Gives a value's key, which <see cref="Selected"/> holds.</param>
     /// <param name="startFull">True selects every candidate, and lets every value that is not null pass until the candidates are read.</param>
     protected ADynaSetDef(Expression<Func<VT, KT>> valueToKeyExpr, bool startFull) : base(valueToKeyExpr)
     {
         this._startFull = startFull;
     }
+
+    // Set by a Read, whose set is explicit whatever the instance was built as, and by an injection, the restored one's
+    private protected void SetStartFull(bool startFull) => _startFull = startFull;
 
     /// <summary>The key of a row of the dialog: the one its value gives.</summary>
     protected abstract KT RowToKey(RT row);
@@ -126,6 +132,9 @@ public abstract class ADynaSetDef<SELF, VT, RT, KT> : ASetDef<SELF, VT, KT> wher
         // Not populated and nothing at hand to do it with: a start-full set is all selected, an explicit one is a real filter
         return EnsurePopulated() is { } all ? Selected.SetEquals(all) : _startFull;
     }
+
+    /// <inheritdoc/>
+    protected internal override bool IsVoidButForNull() => SelectsAll();
 
     /// <inheritdoc/>
     public override bool MustIncludeNull() => IncludeNull;

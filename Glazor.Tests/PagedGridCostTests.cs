@@ -276,6 +276,24 @@ public class PagedGridCostTests
     }
 
     /// <summary>
+    /// A sort in memory orders only the rows read, so the search looks among them alone: a value past the last one reads no more.
+    /// </summary>
+    [Test]
+    public async Task SortedSearchUnderASortInMemoryDoesNotFetchTest()
+    {
+        using EFDataGridModel<MGADbContext, MGAAdesione> model = NewModel();
+        model.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome, in memory"), a => a.Nome);   // not pushed down
+        model.SetSortedColumn("NomeInMem", true);
+        int loaded = model.GetCurrentRowCount();
+        int res = await model.SearchOnSortedColumnAsync("Nome000500");
+        Assert.Multiple(() =>
+        {
+            Assert.That(~res, Is.EqualTo(loaded), "past the last row read");
+            Assert.That(model.GetCurrentRowCount(), Is.EqualTo(loaded), "nothing more is read");
+        });
+    }
+
+    /// <summary>
     /// While the total is unknown the model accepts any current row, so a page step can land past the end. Reading the
     /// current item must then find the end, clamp the row and return the last item, not throw.
     /// </summary>

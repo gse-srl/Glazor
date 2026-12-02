@@ -66,6 +66,7 @@
     --glazor-icon-next-page: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2l7 6-7 6zM8 2l7 6-7 6z'/%3E%3C/svg%3E");
     --glazor-icon-last-row: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M12 2h2v12h-2zM3 2l7 6-7 6z'/%3E%3C/svg%3E");
     --glazor-icon-search: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M6.5 1a5.5 5.5 0 1 1 0 11 5.5 5.5 0 0 1 0-11zm0 2a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7zm4 9l1.5-1.5 3.5 3.5-1.5 1.5z'/%3E%3C/svg%3E");
+    --glazor-icon-grip: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 6 16'%3E%3Cpath d='M0 3h2v2H0zM4 3h2v2H4zM0 7h2v2H0zM4 7h2v2H4zM0 11h2v2H0zM4 11h2v2H4z'/%3E%3C/svg%3E");
     --glazor-icon-row: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2h4v3H1zM7 2h8v3H7zM1 6.5h4v3H1zM7 6.5h8v3H7zM1 11h4v3H1zM7 11h8v3H7z'/%3E%3C/svg%3E");
     --glazor-icon-error: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath fill-rule='evenodd' d='M8 0a8 8 0 1 1 0 16a8 8 0 1 1 0-16zM8 9.41L5.88 11.54L4.46 10.12L6.59 8L4.46 5.88L5.88 4.46L8 6.59L10.12 4.46L11.54 5.88L9.41 8L11.54 10.12L10.12 11.54z'/%3E%3C/svg%3E");
     --glazor-icon-reload: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M9 2.6A5.5 5.5 0 1 0 13.4 7' fill='none' stroke='black' stroke-width='1.8'/%3E%3Cpath d='M8.5 0L12.5 2.6L8.5 5.2z'/%3E%3C/svg%3E");
@@ -136,6 +137,66 @@
     height: 15px;
     -webkit-mask-size: 11px;
     mask-size: 11px;
+}
+
+/* a column dragged by its header: with a mouse anywhere on it, the grip showing on hover; on a touch screen by the grip only,
+   always shown, so that a pan can start on the rest of the header. The marker shows where it goes */
+table.glazor.grigliaria th[data-glazor-col] {
+    position: relative;
+}
+table.glazor.grigliaria th[data-glazor-col] > .glazor.icon.grip {
+    --icon: var(--glazor-icon-grip);
+    position: absolute;
+    left: 1px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 6px;
+    height: 14px;
+    opacity: .5;
+    visibility: hidden;
+    cursor: grab;
+    touch-action: none;
+}
+/* also what makes the browser take a touch near the sort link as the grip's */
+table.glazor.grigliaria th[data-glazor-col] > .glazor.icon.grip:active {
+    opacity: .9;
+}
+@media (hover: hover) {
+    table.glazor.grigliaria th[data-glazor-col]:hover > .glazor.icon.grip:not(.disabled) {
+        visibility: visible;
+    }
+}
+@media (any-pointer: coarse) {
+    table.glazor.grigliaria th[data-glazor-col] {
+        padding-left: 16px;
+    }
+    table.glazor.grigliaria th[data-glazor-col] > .glazor.icon.grip {
+        visibility: visible;
+        left: 0;
+        width: 16px;
+        height: 100%;
+        -webkit-mask-size: 6px 14px;
+        mask-size: 6px 14px;
+    }
+}
+/* during a pending edit nothing moves: no hint on hover, and on a touch screen the grip keeps its room, dimmed */
+table.glazor.grigliaria th[data-glazor-col] > .glazor.icon.grip.disabled {
+    opacity: .2;
+    cursor: default;
+}
+table.glazor.grigliaria thead.glazor-col-dragging {
+    cursor: grabbing;
+    user-select: none;
+}
+table.glazor.grigliaria th.glazor-col-dragged {
+    opacity: .5;
+}
+.glazor.col-drop-marker {
+    position: fixed;
+    width: 3px;
+    background-color: var(--glazor-primary-bg);
+    pointer-events: none;
+    z-index: 10;
 }
 .glazor.icon.editing {
     --icon: var(--glazor-icon-editing);

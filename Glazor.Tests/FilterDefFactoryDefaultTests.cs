@@ -165,7 +165,7 @@ public class FilterDefFactoryDefaultTests
             })));
         Assert.Multiple(() =>
         {
-            Assert.DoesNotThrow(() => Render(new NumberDef<byte>()));
+            Assert.DoesNotThrow(() => Render(new ListDistinctDef<Gauge, byte?>(true)));
             Assert.That(() => Render(null), Throws.InvalidOperationException.With.Message.Contains("Level"), "the factory still refuses it without one");
         });
     }
@@ -196,7 +196,7 @@ public class FilterDefFactoryDefaultTests
             Assert.DoesNotThrow(() => ctx.Render<Grigliaria<Gauge>>(ps => ps
                 .Add(g => g.Model, Model(new Column<Gauge, byte?>("Level") { Filterable = false })).Add(g => g.Spinner, new NoSpinner())));
             Assert.DoesNotThrow(() => ctx.Render<Grigliaria<Gauge>>(ps => ps
-                .Add(g => g.Model, Model(new Column<Gauge, byte?>("Level") { FilterDef = new NumberDef<byte>() })).Add(g => g.Spinner, new NoSpinner())));
+                .Add(g => g.Model, Model(new Column<Gauge, byte?>("Level") { FilterDef = new ListDistinctDef<Gauge, byte?>(true) })).Add(g => g.Spinner, new NoSpinner())));
         });
 
         var cut = ctx.Render<Grigliaria<Gauge>>(ps => ps

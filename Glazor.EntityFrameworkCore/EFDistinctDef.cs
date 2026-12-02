@@ -96,19 +96,19 @@ public class EFDistinctDef<TDbContext, TGridItem, VT> : DistinctDef<EFDistinctDe
         {
             IncludeNull = ser.IncludeNull,
             AllKeys = ser.AllKeys?.ToHashSet(),
-            Selected = ser.Selected.ToHashSet(),
+            Selected = (ser.Selected ?? []).ToHashSet(),   // a store written by hand may leave it out
         };
     }
 
+    // From the column's own clone, which keeps a subclass's class, with the user's choices from the one given
     /// <inheritdoc/>
-    public EFDistinctDef<TDbContext, TGridItem, VT> InjectParamsInto(EFDistinctDef<TDbContext, TGridItem, VT> toBeInjected) => new(toBeInjected.StartFull())
+    public EFDistinctDef<TDbContext, TGridItem, VT> InjectParamsInto(EFDistinctDef<TDbContext, TGridItem, VT> toBeInjected)
     {
-        DbContextFactoryFn = DbContextFactoryFn,
-        QueryFn = QueryFn,
-        ColumnExpr = ColumnExpr,
-        ColumnsFn = ColumnsFn,
-        IncludeNull = toBeInjected.IncludeNull,
-        AllKeys = toBeInjected.AllKeys,
-        Selected = toBeInjected.Selected,
-    };
+        EFDistinctDef<TDbContext, TGridItem, VT> res = Clone();
+        res.SetStartFull(toBeInjected.StartFull());
+        res.IncludeNull = toBeInjected.IncludeNull;
+        res.AllKeys = toBeInjected.AllKeys;
+        res.Selected = toBeInjected.Selected;
+        return res;
+    }
 }

@@ -16,15 +16,16 @@ public class EnumDef : ASetDef<EnumDef, Enum>
     private static readonly ILogger<EnumDef> logger = LoggerSupport.Logger<EnumDef>();
 
     /// <summary>The column's type as given to the constructor, the enum or its nullable.</summary>
-    public Type EnumType { get; }
+    public Type EnumType { get; private set; }
 
     /// <summary>Whether a null value passes the filter; true by default.</summary>
     public bool IncludeNull { get; set; } = true;
     /// <summary>The members selected; given at construction, then changed in place, as the dialog selects into this very set.</summary>
-    public HashSet<Enum> Selected { get; init; }
+    public HashSet<Enum> Selected { get => _selected; init => _selected = value; }
+    private HashSet<Enum> _selected;   // Read fills it in place, so that a subclass reads into itself
 
     /// <summary>Every member of the enum, the candidates the dialog offers.</summary>
-    public IReadOnlySet<Enum> AllValues { get; }
+    public IReadOnlySet<Enum> AllValues { get; private set; }
 
     /// <summary>
     /// Just the prototype c-tor, we use it upon deserialization
@@ -33,11 +34,18 @@ public class EnumDef : ASetDef<EnumDef, Enum>
     {
         EnumType = typeof(bool);
         AllValues = null!;
-        Selected = null!;
+        _selected = null!;
     }
 
     /// <summary>A filter over the members of <paramref name="enumType"/>, the enum or its nullable; <paramref name="startFull"/> selects them all.</summary>
     public EnumDef(Type enumType, bool startFull)
+    {
+        SetEnumType(enumType);
+        _selected = startFull ? new(AllValues) : new();
+    }
+
+    [System.Diagnostics.CodeAnalysis.MemberNotNull(nameof(EnumType), nameof(AllValues))]
+    private void SetEnumType(Type enumType)
     {
         Type etype = Nullable.GetUnderlyingType(enumType) ?? enumType;
         if (!etype.IsEnum)
@@ -49,7 +57,6 @@ public class EnumDef : ASetDef<EnumDef, Enum>
         }
         AllValues = avs.ToImmutableHashSet();
         EnumType = enumType;
-        this.Selected = startFull ? new(avs) : new();
     }
 
     /// <inheritdoc/>
@@ -75,6 +82,11 @@ public class EnumDef : ASetDef<EnumDef, Enum>
     {
         return MustIncludeNull() && Selected.SetEquals(AllValues);
     }
+
+    /// <inheritdoc/>
+    protected internal override bool IsVoidButForNull() => Selected.SetEquals(AllValues);
+
+    internal override bool SelectsOutsideCandidates() => AllValues != null && !Selected.IsSubsetOf(AllValues);
 
     /// <inheritdoc/>
     public override bool MustIncludeNull() => IncludeNull;
@@ -134,15 +146,18 @@ public class EnumDef : ASetDef<EnumDef, Enum>
         Type etype = Nullable.GetUnderlyingType(enumType) ?? enumType;
         if (!etype.IsEnum)
             throw new JsonException($"Not an enum: {ser.EnumType}");
-        EnumDef res = new EnumDef(enumType, false) { IncludeNull = ser.IncludeNull };
+        // into this very instance, so that a subclass comes back as itself
+        SetEnumType(enumType);
+        IncludeNull = ser.IncludeNull;
+        _selected = new();
         foreach (string ename in ser.Selected ?? [])
         {
-            // only the text CreateSerRecord writes: a number, or a list on a plain enum, is refused
-            if (Enum.TryParse(etype, ename, out object? v) && Enum.IsDefined(etype, v!) && v.ToString() == ename)
-                res.Selected.Add((Enum)v!);
+            // a name the enum declares, an alias kept for a renamed member included; a number or a list is refused
+            if (Enum.IsDefined(etype, ename))
+                _selected.Add((Enum)Enum.Parse(etype, ename));
             else   // a renamed member loses its selection, not the whole memento
                 logger.LogWarning("Persisted member {Member} of {EnumType} no longer exists: dropped", ename, etype.Name);
         }
-        return res;
+        return this;
     }
 }

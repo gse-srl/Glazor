@@ -55,9 +55,18 @@ function closeOnPressOutsideAndEscape(popup, outsideToo) {
         return;   // shown again while open
     // closed on the pointerup of a press begun outside, as the native one is: the click that follows reaches the host first
     let pressedOutside = false;
-    const onDown = e => { pressedOutside = !popup.contains(e.target); };
-    const onUp = e => { if (pressedOutside && !popup.contains(e.target)) popup.close(); pressedOutside = false; };
-    const onKey = e => { if (e.key === 'Escape') popup.close(); };
+    const onDown = e => {
+        pressedOutside = !popup.contains(e.target);
+    };
+    const onUp = e => {
+        if (pressedOutside && !popup.contains(e.target))
+            popup.close();
+        pressedOutside = false;
+    };
+    const onKey = e => {
+        if (e.key === 'Escape')
+            popup.close();
+    };
     if (outsideToo) {
         document.addEventListener('pointerdown', onDown, true);
         document.addEventListener('pointerup', onUp, true);

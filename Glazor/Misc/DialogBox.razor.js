@@ -35,11 +35,20 @@ function followClosedBy(dialog, modal) {
     if (modal && by === 'none')
         listen(dialog, 'cancel', e => e.preventDefault());
     if (!modal && (by === 'any' || by === 'closerequest'))
-        listen(document, 'keydown', e => { if (e.key === 'Escape') dialog.close(); });
+        listen(document, 'keydown', e => {
+            if (e.key === 'Escape')
+                dialog.close();
+        });
     if (by === 'any') {   // closed on the pointerup of a press begun outside, as the native one is
         let pressedOutside = false;
-        listen(document, 'pointerdown', e => { pressedOutside = outside(e); });
-        listen(document, 'pointerup', e => { if (pressedOutside && outside(e)) dialog.close(); pressedOutside = false; });
+        listen(document, 'pointerdown', e => {
+            pressedOutside = outside(e);
+        });
+        listen(document, 'pointerup', e => {
+            if (pressedOutside && outside(e))
+                dialog.close();
+            pressedOutside = false;
+        });
     }
     if (listeners.length === 0)
         return;

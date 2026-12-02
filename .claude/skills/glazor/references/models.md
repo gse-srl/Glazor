@@ -14,7 +14,7 @@ Namespaces: `Glazor.Grds.Mdls` and `Glazor.EntityFrameworkCore`; the latter ship
 
 ## In-memory: `DataGridModel<T>` and the `AList` surface
 
-The default, and by a wide margin the most common. The item type must be a reference type (`where T : class`); the same holds for the value type of the set filters, `SetDef<VT>`, `DynaSetDef` and `DynaValuesInSetDef`: over a column that holds a value type, use a `DistinctDef` such as `EFDistinctDef`; over a collection of value-type items, ids for instance, use `EFValuesInSetDef`, or derive from `ADynaValuesInSetDef`.
+The default, and by a wide margin the most common. The item type must be a reference type (`where T : class`); the same holds for the value type of the set filters, `SetDef<VT>`, `DynaSetDef` and `DynaValuesInSetDef`: over a column that holds a value type, use a `DistinctDef` such as `ListDistinctDef` or `EFDistinctDef`; over a collection of value-type items, ids for instance, use `ListValuesInSetDef` or `EFValuesInSetDef`, or derive from `ADynaValuesInSetDef`.
 
 ```csharp
 private readonly DataGridModel<Role> _model = new() { ItemKeyFn = r => r.Id };

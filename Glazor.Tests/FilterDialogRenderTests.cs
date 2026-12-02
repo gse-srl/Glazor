@@ -147,4 +147,102 @@ public class FilterDialogRenderTests
             Assert.That(new PercentDef().Renderer().RendererType, Is.EqualTo(typeof(PercentRenderer)));
         });
     }
+
+    /// <summary>The enum dialog's list offers no filter of its own.</summary>
+    [Test]
+    public void TheEnumDialogsListTakesNoFilterTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<EnumDefRenderer>(ps => ps.Add(r => r.FilterDef, new EnumDef(typeof(Light), true)));
+        cut.WaitForState(() => cut.FindAll("input[type=checkbox]").Count >= 5);   // include-null, select-all, one per member
+        Assert.That(cut.FindAll(".icon.filter"), Is.Empty);
+    }
+
+    /// <summary>A "To" the column's type cannot hold says why OK does nothing, as a "From" does.</summary>
+    [Test]
+    public async Task ANumberToThatCannotBeReadShowsAMessageTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<NumberDefRenderer<int>>(ps => ps.Add(r => r.FilterDef, new NumberDef<int>()));
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2.5" });
+        bool valid = await cut.InvokeAsync(() => cut.Instance.Validate());
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(cut.FindAll(".validation-message"), Is.Not.Empty);
+        });
+    }
+
+    /// <summary>A value repeated in a SetDef's AllValues is one candidate, listed once.</summary>
+    [Test]
+    public void ARepeatedSetDefValueIsListedOnceTest()
+    {
+        using BunitContext ctx = NewContext();
+        SetDef<string> def = new(false) { AllValues = ["a", "b", "a"] };
+        var cut = ctx.Render<DynaSetDefRenderer<SetDef<string>, string, string>>(ps => ps.Add(r => r.FilterDef, def));
+        cut.WaitForState(() => cut.FindAll("input[type=checkbox]").Count >= 4);   // include-null, select-all, one per value
+        Assert.That(cut.FindAll("input[type=checkbox]"), Has.Count.EqualTo(4));
+    }
+
+    /// <summary>The "Invalid range" message goes as soon as the user fixes the range, not only at the next OK.</summary>
+    [Test]
+    public async Task TheRangeMessageGoesOnceTheRangeIsFixedTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<NumberDefRenderer<int>>(ps => ps.Add(r => r.FilterDef, new NumberDef<int>()));
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "5" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "3" });
+        await cut.InvokeAsync(() => cut.Instance.Validate());
+        cut.Render();
+        Assert.That(cut.FindAll(".validation-message"), Is.Not.Empty, "the range refused");
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "1" });
+        Assert.That(cut.FindAll(".validation-message"), Is.Empty);
+    }
+
+    /// <summary>
+    /// A null among a SetDef's AllValues is no candidate: "Include null" decides it, the dialog lists no empty row, and with
+    /// every value selected the set stays every value.
+    /// </summary>
+    [Test]
+    public void ANullAmongASetDefsValuesIsNoCandidateTest()
+    {
+        using BunitContext ctx = NewContext();
+        SetDef<string> def = new(true) { AllValues = ["a", null!, "b"] };
+        var cut = ctx.Render<DynaSetDefRenderer<SetDef<string>, string, string>>(ps => ps.Add(r => r.FilterDef, def));
+        cut.WaitForState(() => cut.FindAll("input[type=checkbox]").Count >= 4);   // include-null, select-all, one per value
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.FindAll("input[type=checkbox]"), Has.Count.EqualTo(4));
+            Assert.That(def.IsVoid(), Is.True, "every value");
+            Assert.That(def.Includes("zzz"), Is.True, "a value it does not list included");
+        });
+    }
+    /// <summary>While "To" cannot be read, the range is not checked against the last value it held: its own message shows alone.</summary>
+    [Test]
+    public async Task ARangeIsNotCheckedAgainstAToThatCannotBeReadTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<NumberDefRenderer<int>>(ps => ps.Add(r => r.FilterDef, new NumberDef<int>()));
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "5" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2.5" });
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "20" });
+        Assert.That(cut.FindAll(".validation-message"), Has.Count.EqualTo(1), "the To message, no range one");
+    }
+    /// <summary>
+    /// A box that could not be read, read again at the value it kept, raises no field change: the range is checked all the same,
+    /// and its message comes back.
+    /// </summary>
+    [Test]
+    public async Task TheRangeIsCheckedWhenABoxIsReadAgainAtItsValueTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<NumberDefRenderer<int>>(ps => ps.Add(r => r.FilterDef, new NumberDef<int>()));
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "5" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2.5" });
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "20" });
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
+        Assert.That(cut.FindAll(".validation-message"), Has.Count.EqualTo(1), "the range message, From 20 over To 10");
+    }
 }

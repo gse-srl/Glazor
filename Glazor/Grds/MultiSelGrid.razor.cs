@@ -23,7 +23,7 @@ public static class MultiSelGrid
 /// keeps its own column indexes. See the MultiSelGrid section of docs/Technical_Documentation.md.
 /// </summary>
 [CascadingTypeParameter(nameof(TGridItem))]
-public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>
+public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>, IHandleEvent
 {
     [Inject] private IServiceProvider Services { get; init; } = null!;
     private IGlazorTexts? _texts;
@@ -175,6 +175,10 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>
     [Parameter]
     public bool Layoutable { get; set; }
 
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnDragEnabled"/>
+    [Parameter]
+    public bool ColumnDragEnabled { get; set; } = true;
+
     /// <inheritdoc cref="ADataGrid{TGridItem}.FilterDefFactory"/>
     [Parameter]
     public FilterDefFactory? FilterDefFactory { get; set; }
@@ -206,6 +210,10 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>
     private readonly SelectedProperty<TGridItem> selected;
 
     private Grigliaria<TGridItem>? _dataGrid;
+
+    // The wrapper's own keys and buttons act on the model as the inner grid's do: on a stopped grid they only wake it
+    Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem callback, object? arg) => _dataGrid?.WakeIfStopped(arg) == true
+        ? Task.CompletedTask : AGrid<TGridItem>.InvokeThenRender(callback, arg, StateHasChanged);
     private MSelModel<TGridItem>? _wrappedModel;
 
     /// <summary>A grid with nothing selected yet; the selection is <see cref="SelectionModel"/>'s.</summary>
@@ -382,7 +390,7 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>
     /// <summary>
     /// Puts back what <see cref="CreateMemento"/> saved, as <see cref="ADataGrid{TGridItem}.RestoreMemento"/> does.
     /// </summary>
-    public virtual void RestoreMemento(Memento? memento) => _dataGrid.RequireNotNull().RestoreMemento(memento);
+    public virtual void RestoreMemento(Memento? memento) => _dataGrid.RequireNotNull().RestoreMementoFor(memento, GetWrappedModel());
 
     /// <summary>
     /// Whether <see cref="SelectionModel"/> is an <see cref="ISelectionModelWithSelectAll{TGridItem}"/>; otherwise the select-all box

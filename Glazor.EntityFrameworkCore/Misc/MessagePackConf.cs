@@ -141,7 +141,8 @@ public sealed class XDateTimeResolver : IFormatterResolver
 
     private XDateTimeResolver() { }
 
-    /// <returns>Null for a type other than <see cref="DateTime"/>, its nullable and its array: the next resolver takes it.</returns>
+    /// <summary>The formatter that keeps <see cref="DateTime.Kind"/>, or null for a type other than <see cref="DateTime"/>, its
+    /// nullable and its array: the next resolver takes it.</summary>
     public IMessagePackFormatter<T>? GetFormatter<T>()
     {
         return FormatterCache<T>.Formatter;

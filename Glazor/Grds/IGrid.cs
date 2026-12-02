@@ -59,7 +59,8 @@ public interface IGrid<TGridItem>
     /// <param name="ColIdx">The column's index in the model.</param>
     /// <param name="Column">The column.</param>
     /// <param name="ColSpan">The cell's <c>colspan</c>.</param>
-    /// <param name="RowSpan">The cell's <c>rowspan</c>: 2 for a column in no group while the column groups are shown, else 1.</param>
+    /// <param name="RowSpan">The cell's <c>rowspan</c>, 1: while the column groups are shown a column in no group sits in the second
+    /// row too, under an empty cell of the group row.</param>
     /// <param name="ToShow">Where the column stands among those shown, so the header can tell which way it can move.</param>
     public record HCellTemplateParam(AGrid<TGridItem> Grid, IGridModel<TGridItem> Model, int ColIdx, IColumn<TGridItem> Column, int ColSpan, int RowSpan,
         ColumnPlace ToShow);

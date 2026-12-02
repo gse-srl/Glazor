@@ -10,8 +10,8 @@ namespace Glazor.EntityFrameworkCore;
 
 /// <summary>
 /// A multi-select over a collection column, <see cref="IQueryable{VT}"/>, whose dialog lists rows read from the database: the
-/// rows <see cref="QueryFn"/> gives, read each time the dialog opens, shown in the columns <see cref="ColumnsFn"/> adds, or in
-/// one column with each row's text when it adds none. A row
+/// rows <see cref="QueryFn"/> gives, read each time the dialog opens, shown in the columns <see cref="ColumnsFn"/> adds, or
+/// without it in one column with each row's text. A row
 /// passes when the key of one of its items is selected. Hand it to the column as its <c>FilterDef</c>; on a column the database
 /// filters it is pushed down as the built-in sets are.
 /// <code>
@@ -63,6 +63,7 @@ public class EFValuesInSetDef<TDbContext, VT, RT, KT> : ADynaValuesInSetDef<EFVa
             "A restored EFValuesInSetDef has no key expression: restore it with RestoreMemento, which takes it from the column")), typeof(KT)),
         Expression.Parameter(typeof(VT)));
 
+    /// <summary>A set over a collection column whose rows <see cref="QueryFn"/> reads when its dialog opens.</summary>
     /// <param name="valueToKeyExpr">Gives an item's key, which the selection holds; part of the predicate pushed down.</param>
     /// <param name="startFull">True selects every row, and lets every collection that is not empty pass until the rows are read.</param>
     /// <param name="alwaysInMemory">True keeps the filter in memory: see <see cref="AValuesInSetDef{SELF, EVT, VT, KT}.AlwaysInMemory"/>.</param>
@@ -115,22 +116,21 @@ public class EFValuesInSetDef<TDbContext, VT, RT, KT> : ADynaValuesInSetDef<EFVa
         {
             IncludeNullOrEmpty = ser.IncludeNullOrEmpty,
             AllKeys = ser.AllKeys?.ToHashSet(),
-            Selected = ser.Selected.ToHashSet(),
+            Selected = (ser.Selected ?? []).ToHashSet(),   // a store written by hand may leave it out
         };
     }
 
+    // From the column's own clone, which keeps a subclass's class, with the user's choices from the one given
     /// <inheritdoc/>
-    public EFValuesInSetDef<TDbContext, VT, RT, KT> InjectParamsInto(EFValuesInSetDef<TDbContext, VT, RT, KT> toBeInjected) =>
-        new(ValueToKeyExpr, toBeInjected.StartFull(), AlwaysInMemory)
-        {
-            DbContextFactoryFn = DbContextFactoryFn,
-            QueryFn = QueryFn,
-            RowKeyFn = RowKeyFn,
-            ColumnsFn = ColumnsFn,
-            IncludeNullOrEmpty = toBeInjected.IncludeNullOrEmpty,
-            AllKeys = toBeInjected.AllKeys,
-            Selected = toBeInjected.Selected,
-        };
+    public EFValuesInSetDef<TDbContext, VT, RT, KT> InjectParamsInto(EFValuesInSetDef<TDbContext, VT, RT, KT> toBeInjected)
+    {
+        EFValuesInSetDef<TDbContext, VT, RT, KT> res = Clone();
+        res.SetStartFull(toBeInjected.StartFull());
+        res.IncludeNullOrEmpty = toBeInjected.IncludeNullOrEmpty;
+        res.AllKeys = toBeInjected.AllKeys;
+        res.Selected = toBeInjected.Selected;
+        return res;
+    }
 
     private static readonly FilterDefRendererType<EFValuesInSetDefRenderer<TDbContext, VT, RT, KT>> rendererType = new();
 

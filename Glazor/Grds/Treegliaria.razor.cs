@@ -35,7 +35,7 @@ public record TreeMemento(GridLayout? Layout, IReadOnlyDictionary<string, AFilte
 /// Treegliaria section of docs/Technical_Documentation.md.
 /// </summary>
 [CascadingTypeParameter(nameof(TGridItem))]
-public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>
+public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>, IHandleEvent
 {
     private const string ExpColName = Treegliaria.ExpColName;
 
@@ -166,6 +166,10 @@ public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>
     [Parameter]
     public bool Layoutable { get; set; }
 
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnDragEnabled"/>
+    [Parameter]
+    public bool ColumnDragEnabled { get; set; } = true;
+
     /// <inheritdoc cref="ADataGrid{TGridItem}.FilterDefFactory"/>
     [Parameter]
     public FilterDefFactory? FilterDefFactory { get; set; }
@@ -218,6 +222,10 @@ public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>
     private IGlazorTexts Texts => _texts ??= GlazorTexts.Resolve(Services);
 
     private Grigliaria<TGridItem>? _dataGrid;
+
+    // The wrapper's own keys and buttons act on the model as the inner grid's do: on a stopped grid they only wake it
+    Task IHandleEvent.HandleEventAsync(EventCallbackWorkItem callback, object? arg) => _dataGrid?.WakeIfStopped(arg) == true
+        ? Task.CompletedTask : AGrid<TGridItem>.InvokeThenRender(callback, arg, StateHasChanged);
     private WrappedModel<TGridItem>? _wrappedModel;
 
     /// <summary>A tree grid; its rows come from <see cref="Model"/>.</summary>
@@ -399,7 +407,7 @@ public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>
             throw new InvalidOperationException("A pending edit or insert holds the current row");   // before the tree state changes
         if (memento is TreeMemento { Tree: { } state } && CanSaveTreeState(out ITreeStateGridModel<TGridItem>? stateful))   // a store may lack the tree
             stateful.RestoreTreeState(state);   // first: the grid's restore renders
-        inner.RestoreMemento(memento);
+        inner.RestoreMementoFor(memento, GetWrappedModel());
     }
 
     private bool CanSaveTreeState([NotNullWhen(true)] out ITreeStateGridModel<TGridItem>? stateful)

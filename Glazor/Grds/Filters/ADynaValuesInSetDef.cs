@@ -11,7 +11,8 @@ namespace Glazor.Grds.Filters;
 /// <typeparamref name="RT"/>, and an item and a row give a key of type <typeparamref name="KT"/>, which the selection holds.
 /// <see cref="DynaValuesInSetDef{SELF, VT, KT}"/> is the case where the rows are the collection's items.
 /// <typeparamref name="KT"/> is persisted with the memento's options: use a type System.Text.Json writes, such as a record;
-/// a ValueTuple keeps its items in fields, which it skips unless IncludeFields is set.
+/// a ValueTuple keeps its items in fields, which it skips unless IncludeFields is set. An enum key is written as its number unless
+/// the options carry a JsonStringEnumConverter, so a reordered enum would restore another member.
 /// A subclass has a parameterless constructor, which may be non-public, for the deserializer.
 /// </summary>
 /// <typeparam name="SELF">The concrete type deriving from this class.</typeparam>
@@ -32,14 +33,7 @@ public abstract class ADynaValuesInSetDef<SELF, VT, RT, KT> : AValuesInSetDef<SE
 
     private bool _startFull;
 
-    static ADynaValuesInSetDef()
-    {
-        Type type = typeof(VT);
-        Type etype = Nullable.GetUnderlyingType(type) ?? type;
-        if (etype.IsEnum)
-            throw new ArgumentException($"Please use EnumDef for: {type}");
-    }
-
+    /// <summary>A set over a collection column whose candidates are read when its dialog opens.</summary>
     /// <param name="alwaysInMemory">True keeps the filter in memory: see <see cref="AValuesInSetDef{SELF, EVT, VT, KT}.AlwaysInMemory"/>.</param>
     /// <param name="valueToKeyExpr">Gives an item's key, which <see cref="Selected"/> holds.</param>
     /// <param name="startFull">True selects every candidate, and lets every collection that is not empty pass until the candidates are read.</param>
@@ -47,6 +41,9 @@ public abstract class ADynaValuesInSetDef<SELF, VT, RT, KT> : AValuesInSetDef<SE
     {
         this._startFull = startFull;
     }
+
+    // Set by an injection: the restored one's
+    private protected void SetStartFull(bool startFull) => _startFull = startFull;
 
     /// <summary>The key of a row of the dialog: the one the items it stands for give.</summary>
     protected abstract KT RowToKey(RT row);

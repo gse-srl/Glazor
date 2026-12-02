@@ -73,6 +73,7 @@ public sealed class OnDiskChunkedList<T> : OnDiskChunkedList, IDisposable, ISort
 
     private readonly string? _spillDirectory;
 
+    /// <summary>An empty list.</summary>
     /// <param name="chunksInMemory">The chunks kept in memory, the rest written to disk; at least <see cref="OnDiskChunkedList.MinChunksInMemory"/>.</param>
     /// <param name="chunkSize">The rows per chunk; at least <see cref="OnDiskChunkedList.MinChunkSize"/>, at most <see cref="Array.MaxLength"/> / 9.</param>
     /// <param name="spillDirectory">Where evicted chunks are written; null means the OS temp directory. Created if missing.</param>

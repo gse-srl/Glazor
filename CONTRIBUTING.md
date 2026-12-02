@@ -40,6 +40,8 @@ before proposing to change one, and say why the reason no longer holds.
 - A change to a `.razor.js` module must also be tried in a real browser: the Node tests use fake elements, and their
   measurements do not follow a browser's.
 - Update the docs in `docs/` when a documented behaviour or parameter changes.
+- Add a line to the coming release in [CHANGELOG.md](CHANGELOG.md) when a change is one a consumer can see: an addition, a
+  change of behaviour, a fix or a removal.
 - Comments are short and say why, never what the code already says.
 
 By contributing you agree that your contribution is licensed under the [Apache License 2.0](LICENSE.txt), as the rest of

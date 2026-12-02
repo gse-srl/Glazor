@@ -19,6 +19,7 @@ public class SingleSelectionModel<TGridItem> : ISelectionModel<TGridItem>
     {
     }
 
+    /// <summary>A model where only the items <paramref name="selectionEnabledFn"/> accepts can be selected.</summary>
     /// <param name="selectionEnabledFn">Whether an item can be selected: selecting one it refuses does nothing.</param>
     public SingleSelectionModel(Func<TGridItem, bool> selectionEnabledFn)
     {
@@ -93,6 +94,7 @@ public class SingleSelectionModel<TGridItem, KT> : ISelectionModel<TGridItem>
     {
     }
 
+    /// <summary>A model where only the items <paramref name="selectionEnabledFn"/> accepts can be selected.</summary>
     /// <param name="valueToKeyFn">The key of an item: the selection holds keys.</param>
     /// <param name="selectionEnabledFn">Whether an item can be selected: selecting one it refuses does nothing.</param>
     public SingleSelectionModel(Func<TGridItem, KT> valueToKeyFn, Func<TGridItem, bool> selectionEnabledFn)

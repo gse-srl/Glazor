@@ -12,7 +12,8 @@ namespace Glazor.Tests;
 
 /// <summary>
 /// The code samples of the README, the docs and the skill against the library as it is: a member, an override or a named
-/// argument a C# sample takes from a Glazor type, and a parameter a Razor sample sets on a Glazor component, must exist.
+/// argument a C# sample, or the C# of a Razor sample's attribute, takes from a Glazor type, and a parameter a Razor sample
+/// sets on a Glazor component, must exist.
 /// A sample's own names (its rows, its context, its fields) are not checked, as they are declared elsewhere or not at all.
 /// </summary>
 public class DocSamplesTests
@@ -109,8 +110,12 @@ public class DocSamplesTests
             if (fence.Language == "csharp")
                 samples.Add((Wrap(fence.Code, samples.Count, component: false), fence.Line));
             else if (fence.Language == "razor")
+            {
                 foreach ((string code, int offset) in CodeBlocks(fence.Code))
                     samples.Add((Wrap(code, samples.Count, component: true), fence.Line + offset));
+                foreach ((string expr, int offset) in AttributeExpressions(fence.Code))
+                    samples.Add((Wrap($"void E() {{ _ = {expr}; }}", samples.Count, component: true), fence.Line + offset));
+            }
         }
         CSharpCompilation compilation = CSharpCompilation.Create("DocSamples",
             samples.Select(s => s.Tree).Append(CSharpSyntaxTree.ParseText(Usings)), References.Value,
@@ -161,6 +166,23 @@ public class DocSamplesTests
             string code = razor[(m.Index + m.Length)..Math.Max(m.Index + m.Length, i - 1)];
             yield return (code, razor[..(m.Index + m.Length)].Count(c => c == '\n'));
         }
+    }
+
+    // The C# a Razor sample gives a parameter, @(...) or a dotted value, each with its line; a lambda needs the parameter's
+    // type to compile, so it is left out
+    private static IEnumerable<(string Code, int Offset)> AttributeExpressions(string razor)
+    {
+        foreach (Match m in Regex.Matches(razor, @"=""@\("))
+        {
+            int depth = 1, i = m.Index + m.Length;
+            for (; i < razor.Length && depth > 0; i++)
+                depth += razor[i] switch { '(' => 1, ')' => -1, _ => 0 };
+            string expr = razor[(m.Index + m.Length)..Math.Max(m.Index + m.Length, i - 1)];
+            if (!expr.Contains("=>"))
+                yield return (expr, razor[..m.Index].Count(c => c == '\n'));
+        }
+        foreach (Match m in Regex.Matches(razor, @"\b[A-Z]\w*=""([A-Z]\w*(?:\.[A-Z]\w*)+)"""))
+            yield return (m.Groups[1].Value, razor[..m.Index].Count(c => c == '\n'));
     }
 
     // Whether the diagnostic is about a member of a Glazor type, not about a type or a name of the sample's own

@@ -46,9 +46,13 @@
         {
             _lastFilterDef = FilterDef;
             if (_editContext != null)
+            {
                 _editContext.OnValidationRequested -= HandleValidationRequested;
+                _editContext.OnFieldChanged -= HandleFieldChanged;
+            }
             _editContext = new(FilterDef);
             _editContext.OnValidationRequested += HandleValidationRequested;
+            _editContext.OnFieldChanged += HandleFieldChanged;
             _messageStore = new(_editContext);
             _editContext.Validate();
         }
@@ -58,7 +62,17 @@
     {
         GC.SuppressFinalize(this);
         if (_editContext != null)
+        {
             _editContext.OnValidationRequested -= HandleValidationRequested;
+            _editContext.OnFieldChanged -= HandleFieldChanged;
+        }
+    }
+
+    // the range is checked as the user types, so its message goes once it is fixed, not only at OK
+    private void HandleFieldChanged(object? sender, FieldChangedEventArgs args)
+    {
+        _editContext.Validate();
+        _editContext.NotifyValidationStateChanged();
     }
 
     private void HandleValidationRequested(object? sender,

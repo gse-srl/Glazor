@@ -63,7 +63,7 @@ navigation buttons and the row counter. The layout button is the header's top-le
 | `AriaLabel` | `string?` | `null` | The accessible name of the grid's table (`aria-label`); a page with more than one grid names each. |
 | `PageSize` | `int` | `5` | Rows rendered per page. Normally driven by `VertResizer` instead of set directly. |
 | `ShowHeader` | `bool` | `true` | Render the column header row. |
-| `ShowColumnGroups` | `bool` | `false` | Render the group header row above the headers. See [`GroupId`](#columns). |
+| `ShowColumnGroups` | `bool` | `false` | Render the group header row above the headers. Adjacent columns without a group sit under one empty cell of that row, as under a group with no label, fixed or not, in the fixed columns' colour only above fixed columns alone; every column's header is in the row below, so the header keeps its height whatever columns are in view. See [`GroupId`](#columns). |
 | `ShowRowNumber` | `bool` | `true` | Show the `current/total` counter in the footer. |
 | `ShowNavigationButtons` | `bool` | `false` | Show the six navigation buttons in the footer: first row, previous page, previous row, next row, next page, last row. Rendered only with `ShowDefaultButtons`. |
 | `ShowDefaultButtons` | `bool` | `true` | Show the built-in footer controls: with an `EditMode` the edit, insert and remove buttons, the search button, the horizontal scroller, with `RowDialogEnabled` the row dialog button, with `ReloadEnabled` the reload button and, with `ShowNavigationButtons`, the navigation buttons. |
@@ -84,8 +84,9 @@ navigation buttons and the row counter. The layout button is the header's top-le
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
 | `Layoutable` | `bool` | `false` | Enables the layout dialog: show, hide and reorder columns. The dialog lists each column's preferred size but does not change it. Turning it on creates the layout state that `CreateMemento` captures. Without it, a restored memento's layout is ignored, and stays ignored if the grid becomes layoutable later, and `SetLayout` with a layout throws. While the dialog is open only it changes the grid: leave `Layoutable`, the columns and the model alone until it closes. A column it moves, with its arrows or from the hidden list, is scrolled into the grid's window and, with the cell cursor, becomes the current column. Its Cancel, and Esc, put back the layout it started from, with what a restore set aside for columns not registered, and leave the current column where the moves took it. |
-| `ColumnsPopupEnabled` | `bool` | `true` | Right-click a header for the per-column menu: shift left or right (non-fixed columns), sort ascending or descending, filter, clear filter. |
-| `FilterDefFactory` | `FilterDefFactory?` | `null` | Overrides which filter editor is chosen per column type, for this grid. Defaults to `FilterDefFactory.Default`, the one the persisted mementos are also read with; a subclass meant for every grid is set there once, at startup. |
+| `ColumnDragEnabled` | `bool` | `true` | On a `Layoutable` grid, drag a header to move its column: a marker shows where it goes, the drop is a layout change, as a move in the layout dialog is, and dragging past the columns in view, onto the scroll arrows or left over the fixed columns, scrolls them, so a column can go anywhere. A drop there puts the column at that end of the ones in view. Fixed columns neither move nor take a column before them; off during a pending edit or insert. A move of a few pixels starts the drag, so a click still sorts; `Esc` cancels it. A header that can move shows a grip at its left: with a mouse when the pointer is over it, and the whole header drags; on a touch screen always, and only the grip drags, so a pan can start on the rest of the header. `false` turns it off. |
+| `ColumnsPopupEnabled` | `bool` | `true` | Right-click a header for the per-column menu: shift left or right (non-fixed columns, on a `Layoutable` grid), sort ascending or descending, filter, clear filter. |
+| `FilterDefFactory` | `FilterDefFactory?` | `null` | Overrides which filter editor is chosen per column type, for this grid. Defaults to `FilterDefFactory.Default`, the one the persisted mementos are also read with; a subclass meant for every grid is set there once, at startup. Set the parameter once too: a factory changed later leaves the filters of the kinds the old one gave, which the dialog no longer opens on. |
 
 ### Interaction
 
@@ -139,7 +140,7 @@ unless set on it, to the grid inside, so the touch scroller is turned on per com
 | `OnStableItemChanged` | `EventCallback<TGridItem?>` | The current item has stayed put long enough to be considered settled — use this to drive a detail panel without thrashing it during keyboard navigation. |
 | `OnModelChanged` | `Action<GridModelChangeType>?` | Something in the model changed (`AfterSync` or `Other`). `GridModelChangeType` is in `Glazor.Grds.Mdls`, not `Glazor.Grds`. |
 | `OnLayoutChanged` | `Action?` | Visible columns, their order, or a column width changed. |
-| `OnTimeout` | `Func<GridTimeoutException, bool>?` | A fetch on a paged model ran past its time budget (about 70 s). Return `true` to handle it and keep the grid up, `false` or leave it unset to let the exception propagate. `WorkStopped` says whether the query has actually stopped; `Wait(timeout)` gives it more time. |
+| `OnTimeout` | `Func<GridTimeoutException, bool>?` | A fetch on a paged model ran past its time budget (about 70 s). Return `true` to handle it and keep the grid up: in its place it then shows a "Reload the data" button, at the height it took, and reads nothing, so a message of your own shows at once; its dialogs close. The button wakes it, and so do `ShowFilterDialogAsync`, `ShowLayoutDialogAsync` and `ShowRowDialogAsync` instead of opening, and the own keys and buttons of `MultiSelGrid` and `Treegliaria`: it reads its first page again under the spinner, with the first row current, as if just opened, or the row an edit holds. To reload the model after a timeout, call `ForceReload(false)`, which reads nothing: `ForceReload(true)`, or a filter or sort set while the grid is stopped, first reads the row that was current, on the circuit and outside the spinner, when the timeout came while paging past the rows read. Return `false` or leave it unset to let the exception propagate. `WorkStopped` says whether the query has actually stopped; `Wait(timeout)` gives it more time. |
 
 > [!IMPORTANT]
 > `OnModelChanged` and `OnLayoutChanged` are **`Action`, not `EventCallback`**. That is deliberate: they fire
@@ -153,8 +154,8 @@ unless set on it, to the grid inside, so the touch scroller is turned on per com
 | --- | --- | --- | --- |
 | `CellTemplate` | `RenderFragment<IGrigliaria<TGridItem>.CellTemplateParam>?` | `(Grid, Model, RowIdx, ColIdx, Column)` | Replace how *every* data cell is drawn. For one column, prefer `GridColumn.DisplayTemplate`. |
 | `RowHeadingTemplate` | `RenderFragment<IGrigliaria<TGridItem>.RowHeadingTemplateParam>?` | `(Grid, Model, RowIdx)` | Replace the leading cell that shows row state (current, editing, …). |
-| `HCellTemplate` | `RenderFragment<IGrid<TGridItem>.HCellTemplateParam>?` | `(Grid, Model, ColIdx, Column, ColSpan, RowSpan, ToShow)` | Replace header cells. |
-| `GHCellTemplate` | `RenderFragment<IGrid<TGridItem>.GHCellTemplateParam>?` | `(Grid, Model, GroupId, ColSpan, RowSpan, ColIdxs)` | Replace group header cells. |
+| `HCellTemplate` | `RenderFragment<IGrid<TGridItem>.HCellTemplateParam>?` | `(Grid, Model, ColIdx, Column, ColSpan, RowSpan, ToShow)` | Replace header cells. A cell of yours moves with a drag when its `th` carries `data-glazor-col`, the column's name, and `data-glazor-col-idx`, `context.ToShow.Idx`, as the default cell does for every column that is not fixed; on a touch screen only from a `<span class="glazor icon grip"></span>` placed directly in the `th`, as the default cell has. |
+| `GHCellTemplate` | `RenderFragment<IGrid<TGridItem>.GHCellTemplateParam>?` | `(Grid, Model, GroupId, ColSpan, RowSpan, ColIdxs)` | Replace group header cells; the empty cell above columns without a group stays the grid's. |
 | `EmptyRowCellTemplate` | `RenderFragment<IGrid<TGridItem>.EmptyRowTemplateParam>?` | `(Grid, Model, RowIdx)` | Replace the heading cell of each filler row drawn below the last row: one `<td>`, the grid draws the rest of the row. |
 
 On `MultiSelGrid` and `Treegliaria` the contexts carry the inner grid's own model and column indexes, which count the
@@ -206,7 +207,7 @@ projection over a collection, a value assembled from several fields:
 | `PreferredSize` | `int` | by type | Width in display units. Defaults from `VT`: `string` 20, `DateTime` and `DateTimeOffset` 12, numeric 8, `enum` 10, `bool` 6, otherwise 10. 0 keeps the column out of the default set and out of the layout dialog; a layout or `SetColumnsToShow` naming it still shows it, with no width of its own, and the dialog leaves it where it is. |
 | `Sortable` | `bool` | `true` | Allow sorting by this column. Its values must be comparable: a type that implements `IComparable<T>` or `IComparable`, nullable or not, or `object`, unless the model supplies a comparer through `GetComparerForColumn`. A sortable column of another type, a record, a class or a collection, throws `InvalidOperationException` at the first render, even when the database sorts it: set `Sortable="false"` on it. |
 | `Filterable` | `bool` | `true` | Allow filtering on this column. |
-| `FilterDef` | `AFilterDef<VT>?` | `null` | Supply a specific filter editor instead of letting the factory choose. Without `VT`, the column's type follows `Property` and `FilterDef` together: `NumberDef<int>` on an `int` property makes the column `int?`, `BoolDef` on a `bool` makes it `bool?`, and `EnumDef` makes it an `Enum` column. A column whose type is given, by `VT` or by a `Column<T, int>` in code, takes only a definition of that type: a built-in one only when the type is nullable, and `EnumDef` only on `Enum`; for the others, return it from an override of `FilterDefFactory.CreateDefinition`. See [Filtering](#filtering). |
+| `FilterDef` | `AFilterDef<VT>?` | `null` | Supply a specific filter editor instead of letting the factory choose. Without `VT`, the column's type follows `Property` and `FilterDef` together: `NumberDef<int>` on an `int` property makes the column `int?`, `BoolDef` on a `bool` makes it `bool?`, and `EnumDef` makes it an `Enum` column. A column whose type is given, by `VT` or by a `Column<T, int>` in code, takes only a definition of that type: a built-in one only when the type is nullable, and `EnumDef` only on `Enum`; for the others, return it from an override of `FilterDefFactory.CreateDefinition`, which must give a definition that takes the column's values, or the column throws when it registers. See [Filtering](#filtering). |
 | `Fixed` | `bool` | `false` | Pin to the left; excluded from horizontal scrolling and reordering. |
 | `ShownByDefault` | `bool` | `true` | Whether the column is visible before the user customizes the layout. The grid starts with the fixed columns, then those shown by default with a size, in their order; with none, it shows no column until `SetColumnsToShow` or a restore names some. `SetColumnsToShow` shows another set from code. |
 | `ShownInRowDialog` | `bool?` | `null` | Whether the [row dialog](#row-dialog) lists the column. Unset, it does unless the column is `Fixed` or has no label; `true` or `false` decides either way. A column of size 0 is never listed. |
@@ -279,7 +280,7 @@ GridVertResizers.Proportional(HeightRefStyles, MinPageSize, MaxPageSize,
 ```
 
 `RowHeight` is the usual choice. Before the grid is drawn it estimates: it subtracts `HeaderHeight` from the measured
-height, divides by the grid's `RowHeight` (which must be set) and drops one row for the space the chrome takes. Once
+height, divides by the grid's `RowHeight` (40 unless set; null or below 1 throws) and drops one row for the space the chrome takes. Once
 drawn, it measures what the browser drew, the rows, the header, the footer and the scrollbar, and settles on the largest
 page that fits the height, so nothing below the grid is overlapped. Either way it clamps to `[min, max]`.
 The factories check their arguments: sizes start at 1, `Proportional` needs `Min < Max` on both pairs, and a blank
@@ -333,23 +334,57 @@ Built-in definitions in `Glazor.Grds.Filters`:
 | Filter | For |
 | --- | --- |
 | `DefaultDef` | The columns without a filter of their own (strings, `Guid`, `TimeSpan`, `object`, custom types), matched on their text — contains or starts-with, by its `Contains` flag. The column keeps its own type; on an EF model the text is the database's own cast. In memory the match ignores case; pushed down it is the database's own, so case follows its collation |
-| `NumberDef`, `DateDef` | Ranges over numbers and dates. A `DateTimeOffset` bound is typed as a local date and time and takes the server's offset, not the browser's. The editor picks a date and time to the minute, so a date's "To" covers the whole minute it names, 10:30 keeping 10:30:45, or the whole day when a subclass picks dates only; a "To" set in code with seconds ends where it is |
+| `NumberDef`, `DateDef` | Ranges over numbers and dates. `NumberDef` takes the types `InputNumber` binds, `int`, `long`, `short`, `float`, `double` and `decimal`, and throws when it is built over another. A `DateTimeOffset` bound is typed as a local date and time and takes the server's offset, not the browser's. The editor picks a date and time to the minute, so a date's "To" covers the whole minute it names, 10:30 keeping 10:30:45, or the whole day when a subclass picks dates only, or the whole month when it picks months; a "To" set in code with seconds ends where it is. A dates-only subclass over `DateTimeOffset` ends a "To" 24 hours on at its offset, so on the server's daylight-saving change day the range ends an hour off |
 | `BoolDef` | Tri-state: true / false / all, with an include-nulls option |
-| `EnumDef` | Multi-select over the enum's members. An enum marked `[Flags]` is not supported: a combined value such as `A \| B` is kept only when that exact value is selected. It persists the names of the members selected, so in a restored one a member added to the enum since, or renamed, is not selected and its rows are filtered out, also when the filter saved only left out the empty values |
+| `EnumDef` | Multi-select over the enum's members. An enum marked `[Flags]` is not supported: a combined value such as `A \| B` is kept only when that exact value is selected. With every member selected the filter is every value, a stored value the enum does not define included, except with "Include null" off on a nullable column, which keeps the members only. It persists the names of the members selected, so in a restored one a member added to the enum since, or renamed, is not selected and its rows are filtered out, also when the filter saved only left out the empty values |
 | `SetDef`, `DynaSetDef` | Multi-select over a fixed or lazily-loaded value set. `SetDef` persists the values themselves, so its value type must compare by value (a string, a record, or a type overriding `Equals`); over entities use a `DynaSetDef` with a key. It persists its candidates too, so a restored one offers the values it was saved with: when they change over time, use a `DynaSetDef`, which reads them again each time its dialog opens |
 | `EFDistinctDef` | Multi-select over the distinct values the column has in a query, read each time its dialog opens. Ready to use, with nothing to derive, and the column may hold a value type too. In `Glazor.EntityFrameworkCore`: see [Offering the values a column has](#offering-the-values-a-column-has) |
 | `EFValuesInSetDef` | Multi-select over a collection column, with dialog rows read from a query and shown in columns of your own. Ready to use, with nothing to derive, and the items may be a value type, ids for instance. In `Glazor.EntityFrameworkCore`: see [A dialog with rows of its own](#a-dialog-with-rows-of-its-own) |
+| `ListDistinctDef`, `ListValuesInSetDef` | The same two over values from a list rather than a query, the grid's own for an in-memory model: see [Offering the values a column has](#offering-the-values-a-column-has) and [A dialog with rows of its own](#a-dialog-with-rows-of-its-own) |
 | `AValuesInSetDef` subclasses | Columns whose value is itself a collection — matches on intersection |
 
 **The "Include null" box** is shown only for a column whose value can be null: a `Nullable<T>`, or a reference type
 registered with an expression (`EFProperty`, `AddEFColumn`) whose member chain the compiler's nullable annotations do
 not mark non-null all the way (`string?`, or a path through a nullable navigation; a plain `string` property hides the
 box). A `Func` accessor (`Property`, `AddColumn`), a computed expression or a build without nullable annotations keeps
-the box. A restored filter with `IncludeNull` on a column that hides it is harmless: there is no null to include.
+the box. A restored filter with `IncludeNull` on a column that hides it is harmless: there is no null to include. On such
+a column a filter whose only effect is to leave out null, `IncludeNull` false with nothing else set, filters nothing: the
+setters, the dialog and a restore drop it as void. A member a left join or an optional navigation fills in a projection
+holds null whatever its type says: declare it nullable, or the box is hidden and such a filter is dropped.
+
+**NaN counts as null.** A number range or a set passes it by "Include null", a NaN bound is no bound, and a `DistinctDef`
+does not offer it among its values. A `double` or `float` column holds no null, so its box is hidden and its NaN rows
+pass the filters the user sets; one set in code or restored with `IncludeNull` false and a bound hides them, with no box to
+bring them back. Type a column that can hold NaN `double?` or `float?`, `Property="@(x => (double?)x.Value)"` for one, or
+use `decimal`, which has no NaN.
 
 **Every value selected** in a set whose dialog reads its values means every value, those listed and any added since: with
 "Include null" the filter is void, without it any value but null passes. With one value left out the filter is the values
-selected, and a value added later does not pass. A set over a collection does the same with "Include null or empty".
+selected, and a value added later does not pass. A set over a collection does the same with "Include null or empty". A
+set that reads its values, built in code with every value selected one by one, is the same closed list: `startFull: true`
+is what selects the values added later too. A `SetDef` has no values added later, its candidates being its `AllValues`:
+with every one of them selected it is every value, a value it does not list included. A `SetDef` built in code must
+select among its `AllValues`, and an `EnumDef` among its enum's members: one selecting a value they do not hold, or holding
+none, is refused by `SetFilter` and `SetFilters`, and as a column's `FilterDef` when the column registers.
+
+**Text in a set compares as the database compares it when pushed down**, its collation deciding case and, on SQL Server,
+trailing spaces, and exactly in memory. On a `Property` column or an `EFFolderModel`, whose filters apply in memory, a
+set over text read under a case-insensitive collation, `EFDistinctDef` for one, offers one spelling of each value and
+keeps only the rows with that spelling, and a dialog opened again after the database returns another spelling no longer
+selects the value. **A `decimal` bound pushed down to SQL Server is rounded to the column's scale**, as EF types the
+parameter like the column: a "To" of 9.995 on a `decimal(18,2)` column keeps 10.00. **Infinity** among the values of a
+`DistinctDef` over `double` or `float` makes the memento fail to save under the default JSON options, which refuse it:
+allow it with `JsonNumberHandling.AllowNamedFloatingPointLiterals`, or leave it out of the values. **A range on a column
+stored through a value converter compares the stored values**, EF converting the bounds as it converts the column: right
+when the stored form keeps the order, as ticks, an id or a number do, not when it changes it, a number stored as text
+sorting "10" before "9", or a date stored as UTC shifting the bounds by the server's offset. In the same way a text filter
+matches the text of the stored value, a `TimeSpan` stored as ticks matching its number of ticks. Register such a column with
+`Property` rather than `EFProperty`, and its filter applies in memory. **A bound pushed down takes the column's SQL type**,
+as EF types a parameter like the column it is compared with. A `DateTime` stored as `date` drops the bound's time, so a
+"To" loses its day and a "From" with a time keeps its day: give such a column a dates-only `DateDef` subclass, whose bounds
+are whole days. On SQL Server a bound the column's type cannot hold, more integer digits than a `decimal(p,s)` takes or a
+date outside the years 1753 to 9999 of `datetime`, makes the query fail: register such a column with `Property`, so its
+filter applies in memory, or give it a definition whose editor keeps to the column's range.
 
 ### Supplying your own filter
 
@@ -391,7 +426,11 @@ items and their key. Its dialog lists the items themselves; for rows of another 
 `RetrieveAllValuesAsync`, called each time the dialog opens; `Clone`; `Read`, for a persisted memento; and a
 parameterless constructor, which may be non-public, for the deserializer. The grid clones a definition before it edits
 or applies it, so every subclass overrides `Clone` to return its own type, a subclass of a built-in definition such as
-`DateDef` too: the built-in `Clone` returns the built-in type.
+`DateDef` too: the built-in `Clone` returns the built-in type. A subclass of `NumberDef`, `DateDef`, `BoolDef`,
+`DefaultDef`, `EnumDef` or `SetDef` needs no `Read` of its own: the built-in one reads into the instance the deserializer
+built with its parameterless constructor, so it comes back as itself; state it adds is saved only by its own
+`CreateSerRecord` and `Read`. State it adds that filters something overrides `IsVoid` and `IsVoidButForNull` too: the
+second says the definition only leaves out null, and on a column that holds no null the grid drops such a filter as void.
 
 ```csharp
 public class RolesFilterDef : DynaValuesInSetDef<RolesFilterDef, Role, int>, IWithInjectedParams<RolesFilterDef>
@@ -496,7 +535,19 @@ selection is persisted with the memento's options, so `VT` is a type System.Text
 not persisted, and a restored definition takes it from the column's own, as `IWithInjectedParams` describes above. With an
 allow-list of persisted types, list the closed type: `typeof(EFDistinctDef<AppDbContext, Order, string>)`.
 
-For values that do not come from EF, derive from `DistinctDef<SELF, VT>` and implement `RetrieveValuesAsync`, `Clone` and
+For values from a list, the grid's own on an in-memory model, `ListDistinctDef<TGridItem, VT>`, in `Glazor.Grds.Filters`, is
+the same definition: `ItemsFn` gives the rows, `ValueFn` the value read from one, and `ColumnsFn` is as above. Give
+`ItemsFn` the whole list, not the model's filtered view, or the rows other filters hide take their values out of the dialog:
+
+```csharp
+_statusFilter = new(startFull: true)
+{
+    ItemsFn = () => _orders,
+    ValueFn = o => o.Status,
+};
+```
+
+For values from somewhere else, derive from `DistinctDef<SELF, VT>` and implement `RetrieveValuesAsync`, `Clone` and
 `Read`. Its dialog lists the values in one column; override `CreateAllValuesModel` to change it. A dialog that shows more
 than the value has rows of its own: see the next section.
 
@@ -514,7 +565,14 @@ own, `RT`, a class:
 
 `DynaSetDef`, `DistinctDef` and `DynaValuesInSetDef` are these bases with `RT` fixed. The selection, the memento and the
 predicate hold keys, `KT`, only: a value or an item gives its key through the expression passed to the base constructor,
-and a row through `RowToKey`, so the two must agree. `VT` may be a value type, a collection of ids for instance. A subclass
+and a row through `RowToKey`, so the two must agree. `VT` may be a value type, a collection of ids for instance. A key is
+saved with the memento's options, so an enum key is saved as its number unless they carry a `JsonStringEnumConverter`: with
+numbers, a reordered enum restores another member, where `EnumDef` saves names. With names, a member renamed since the save
+makes the whole memento unreadable, as any stored value that no longer reads does: keep the old name as an alias of the
+member, which reads back, or catch the restore. On a column the database filters, `KT` must be a key the database can read,
+a number, a string or a `Guid`: a column keyed by a record of your own is registered with `Property`, and filters in memory. A collection column, an `IQueryable<VT>`,
+a list or an array, takes a definition of its own or `Filterable="false"`: the factory has none for it, and the column
+throws when it registers. A subclass
 implements:
 
 - **`CreateAllValuesModel()`**, the dialog's grid: a `DataGridModel<RT>` with one column per field to show, added with
@@ -643,6 +701,17 @@ What the page supplies, the key expression included, is not persisted: a restore
 as `IWithInjectedParams` describes above. With an allow-list of persisted types, list the closed type. The demo's rentals
 page has such a column.
 
+When the rows come from a list, `ListValuesInSetDef<VT, RT, KT>`, in `Glazor.Grds.Filters`, is the same definition with
+`RowsFn`, a `Func<IEnumerable<RT>>`, in place of `DbContextFactoryFn` and `QueryFn`:
+
+```csharp
+_castFilter = new(id => id, startFull: true)
+{
+    RowsFn = () => _actors,
+    RowKeyFn = a => a.Id,
+};
+```
+
 ### Reading and setting filters in code
 
 ```csharp
@@ -655,6 +724,17 @@ grid.SetFilter("Price", null);                       // clear one
 IReadOnlyDictionary<string, AFilterDef> all = grid.GetFilters();
 grid.SetFilters(all);                                // restore in bulk
 ```
+
+A definition must be of the column's kind: of the class of the column's own `FilterDef`, or of the one the filter factory
+gives it, or of a class that one derives from. Another kind throws `ArgumentException`, a text filter on a number column
+among them, as a restore drops one: to filter a column with another definition, give the column that definition as its
+`FilterDef`. A definition that takes injected parameters gets them from the column's own, as a restore gives them, so one
+read back from JSON works. `SetFilters` replaces every filter, those a restore set aside for columns not registered yet
+included. `SetFilters(GetFilters())` puts back what the grid holds when every filter came through the grid: one the host
+applied to the model directly, of another kind or on a column the user cannot filter, is refused there as by `SetFilter`.
+A markup column that registers again as not filterable loses its filter, as a restore drops it. A filter the host put on
+the model for a column the grid does not let the user filter stays when the column registers again, of another type too:
+clear it before giving the column another type, or the model throws when it next filters.
 
 The grid keeps a copy of what `SetFilter` and `SetFilters` get, so a definition the page goes on changing does not change
 the filter. `GetFilters` returns a copy of the set, which later changes leave as it is, so it can be kept and restored. The
@@ -696,7 +776,9 @@ on first render:
 >
 > Leave `DictionaryKeyPolicy` unset in the options a memento goes through: filters and column sizes are keyed by column name,
 > and System.Text.Json renames a key when it writes, not when it reads, so the restore would set them aside as columns the
-> grid does not have. A filter definition kept outside a memento is persisted typed as `AFilterDef`, as `Memento` holds it:
+> grid does not have. Leave `ReferenceHandler` unset as well: under `ReferenceHandler.Preserve` the set definitions save but do
+> not read back, and a memento holds no shared reference to keep. A filter definition kept outside a memento is persisted
+> typed as `AFilterDef`, as `Memento` holds it:
 > the converter on `AFilterDef` is not inherited, so a property typed `NumberDef<int>` is written without its type name, in a
 > shape the factory does not read, and one typed `EnumDef` or `SetDef<T>` cannot be written at all.
 
@@ -815,14 +897,16 @@ Details that matter:
   shown, `OnLayoutChanged` is raised, so a host that saves on it saves what the grid now shows.
 - **A restore can come before the columns.** A restore made before the markup columns register, from a subclass's
   `OnParametersSet` for instance, applies their filters and sort once they do, or at the first render after an edit that
-  is pending then, where the user has set none since. A reset afterwards goes back to how the grid started, not to the
+  is pending then: a filter where none is set on its column since, the sort when no sort is set then. A reset afterwards goes back to how the grid started, not to the
   restored state.
 - **A memento holds what the grid has.** `CreateMemento` saves the registered columns only. A column that is not
   registered when the state is saved, a markup column whose `@if` is off, takes what the restore set aside for it if it
   comes back in the same session, and its defaults if it comes back in a later one.
 - **What no longer applies is dropped.** A restored filter on a column that is no longer filterable, or whose type no
-  longer matches the filter, a restored filter that takes injected parameters of a class its column's definition does not
-  take, a filter the host set in code included, and a restored sort on a column whose values can no longer be compared are
+  longer matches the filter, a restored filter of a class its column's definition neither is nor derives from, such as a
+  `NumberDef` or a text filter on a column whose definition is now another kind with its own editor, a restored filter that
+  takes injected parameters of a class its column's definition does not take, a filter the host set in code included, and
+  a restored sort on a column whose values can no longer be compared are
   dropped with a warning. A filter the host sets in code on a column the user cannot filter is dropped too, by a reset as
   well, since the user could not clear it: the host applies it again. A sort set in code on a column the user cannot sort
   comes back when the column's declared type can be compared, `IComparable<T>`, `IComparable` or `object`; the restore does
@@ -984,6 +1068,7 @@ Available when the grid has focus. Call `await grid.FocusAsync()` to give it foc
 | `Ctrl` + wheel | Previous / next cell — requires `CellCursorEnabled`, like `←` / `→`; without it the page zooms as usual |
 | Two-finger drag | Scroll, when `TouchScrollerEnabled` |
 | Right-click header | Column menu, when `ColumnsPopupEnabled` |
+| Drag a header | Move its column, on a `Layoutable` grid with `ColumnDragEnabled`; over the scroll arrows, or left over the fixed columns, scroll the columns; `Esc` cancels. On a touch screen drag the grip at the header's left |
 | `F2`, double-click | Edit the current row — with an `EditMode` |
 | `Ctrl` + `Insert` | Insert a row made by `NewItem` — with an `EditMode` |
 | `Ctrl` + `Delete` | Remove the current row through `OnRemove` — with an `EditMode` |
@@ -1205,7 +1290,7 @@ IReadOnlyDictionary<string, LayoutAttr> Attributes { get; }     // the sizes the
 bool IsFiltered();
 bool HasFilter(string columnName);
 AFilterDef? GetFilter(string columnName);
-void SetFilter(string columnName, AFilterDef? filterDef);     // ArgumentException for an unknown or unfilterable column
+void SetFilter(string columnName, AFilterDef? filterDef);     // ArgumentException for an unknown or unfilterable column, or a definition of another kind
 IReadOnlyDictionary<string, AFilterDef> GetFilters();
 void SetFilters(IReadOnlyDictionary<string, AFilterDef> filters);   // the same checks on every entry; a void definition is left out
 FilterDefFactory GetFilterDefFactory();
@@ -1381,9 +1466,8 @@ Points worth copying:
 - **`ShownByDefault="false"`** on the noisy identity columns: available in the layout dialog, out of the way
   until asked for.
 - **`Sortable="false" Filterable="false"`** on the collection-valued `Roles` column. A list cannot be compared,
-  so a sortable one throws at the first render. And no filter has a meaning the factory can supply for an
-  `IReadOnlyList<string>`: it would fall through to `DefaultDef` (string contains / starts-with) and, on an EF
-  model, compose that into the query. A collection column that
+  so a sortable one throws at the first render. And the factory has no filter for an `IReadOnlyList<string>`: a
+  filterable one with no definition of its own throws when it registers. A collection column that
   *should* be filterable wants `Property` plus an explicit `FilterDef` — see
   [Supplying your own filter](#supplying-your-own-filter).
 

@@ -129,6 +129,31 @@ public class ThrowContractsTests
         Assert.That(cut.Instance.GetFilters(), Is.Empty);
     }
 
+    /// <summary>
+    /// A definition must be of its column's kind, as a restore requires: of the class of the column's own definition or of the
+    /// factory's, or of a class that one derives from. A text filter on a number column, or a set on a text column, is refused
+    /// when it is set, so a memento never holds a filter its restore would drop.
+    /// </summary>
+    [Test]
+    public void SetFilterRefusesADefinitionOfAnotherKindTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = RenderGrid(ctx, ModelOf(3), layoutable: false);
+        SetDef<string> set = new(false) { AllValues = ["Name00", "Name01"] };
+        set.Selected.Add("Name01");
+        Assert.Multiple(() =>
+        {
+            var text = Assert.Throws<ArgumentException>(() => Sync(cut, () => { cut.Instance.SetFilter("Price", new DefaultDef { Value = "1.5" }); return 0; }));
+            Assert.That(text!.Message, Does.Contain("Price"));
+            Assert.Throws<ArgumentException>(() => Sync(cut, () => { cut.Instance.SetFilter("Name", set); return 0; }));
+            Assert.Throws<ArgumentException>(() => Sync(cut, () =>
+                { cut.Instance.SetFilters(new Dictionary<string, AFilterDef> { ["Price"] = new DefaultDef { Value = "1.5" } }); return 0; }), "SetFilters as SetFilter");
+            Assert.That(cut.Instance.GetFilters(), Is.Empty);
+        });
+        Sync(cut, () => { cut.Instance.SetFilter("Price", new NumberDef<decimal> { From = 1 }); return 0; });
+        Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Price" }), "the column's own kind");
+    }
+
     [Test]
     public void ChunkedListRangeErrorsAreArgumentOutOfRangeTest()
     {
