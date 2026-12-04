@@ -23,15 +23,13 @@
     var dataGrid = Param.Grid as ADataGrid<TGridItem>;
     bool sortable = false;
     bool filterable = false;
-    string? sortedColumn = null;
-    SortType sortedType = SortType.None;
+    SortedColumn? firstKey = null;
     IDataGridModel<TGridItem>? dgModel = null;
     if (Param.Model is IDataGridModel<TGridItem> _dgModel) {
         dgModel = _dgModel;
         sortable = dgModel.IsSortable();
         filterable = dgModel.IsFilterable();
-        sortedColumn = dgModel.GetSortedColumn();
-        sortedType = dgModel.GetSortType();
+        firstKey = dgModel.GetSortedColumns().FirstOrDefault();
     }
     RenderFragment<HDecoratorContext<TGridItem>>? rf = Param.Column.GetHRenderer();
     RenderFragment hcontent = rf != null ? @rf(new HDecoratorContext<TGridItem>(Param.Column)) :
@@ -41,14 +39,20 @@
     ;
     List<RenderFragment?> columnPopupFragments = new();
     string? ariaSort = sortable && Param.Column.IsSortable() ?
-        sortedColumn != colName ? "none" : sortedType switch { SortType.Asc => "ascending", SortType.Desc => "descending", _ => "none" } :
+        firstKey?.Name != colName ? "none" : firstKey.Asc ? "ascending" : "descending" :
         null;
     // A drag moves the column: the grid's ColumnDrag finds it by these attributes
     bool draggable = dataGrid != null && dataGrid.Layoutable && dataGrid.ColumnDragEnabled && !Param.Column.IsFixed() && Param.ToShow.Idx >= 0;
+    // Its right border sizes it, as the grid's ColumnSizer reads it; the selection and expansion columns are the grids' own
+    bool sizable = dataGrid != null && dataGrid.Layoutable && dataGrid.ColumnResizeEnabled && Param.Column.GetPreferredSize() >= 1
+        && colName != MultiSelGrid.SelColName && colName != Treegliaria.ExpColName;
     <th class="@(Param.Column.IsFixed() ? "fixed" : "")" colspan="@Param.ColSpan" rowspan="@Param.RowSpan" scope="col" aria-sort="@ariaSort"
         data-glazor-col="@(draggable ? colName : null)" data-glazor-col-idx="@(draggable ? Param.ToShow.Idx : null)">
         @if (draggable) {
             <span class="glazor icon grip @(dgModel?.IsCurrentRowFrozen() == true ? "disabled" : "")" aria-hidden="true"></span>
+        }
+        @if (sizable) {
+            <span class="glazor col-sizer @(dgModel?.IsCurrentRowFrozen() == true ? "disabled" : "")" data-glazor-sizer="@colName" aria-hidden="true"></span>
         }
         @if (!Param.Column.IsFixed() && dataGrid != null && dataGrid.Layoutable)   @* moving a column is a layout change *@
         {
@@ -75,48 +79,99 @@
                     </Anchor>);
             }
         }
-        @if (sortable && Param.Column.IsSortable()) {
-            bool currentSortedCol = sortedColumn == colName;
-            SortType toSortType = !currentSortedCol ? SortType.Asc : sortedType switch {
-                SortType.Asc => SortType.Desc,
-                SortType.Desc => SortType.None,
-                _ => SortType.Asc
-            };
-            <Anchor Disabled="@dgModel!.IsCurrentRowFrozen()" OnClick="@(async () => 
-                {
-                    if (currentSortedCol) 
-                        dgModel!.SetSortedColumn(toSortType == SortType.None ? null : colName, toSortType == SortType.Asc);
-                    else
-                        dgModel!.SetSortedColumn(colName, toSortType == SortType.Asc);
-                    await Param.Grid.RepaintAsync();
-                })">
-                @hcontent
-                @if (sortedColumn != null && currentSortedCol && sortedType != SortType.None) {
-                    <span class="glazor icon accent @(sortedType == SortType.Asc ? "sort-asc" : "sort-desc")" aria-hidden="true"></span>
-                }
-            </Anchor>
-            if (columnPopupFragments.Any())
-                columnPopupFragments.Add(null);  // separator
-            columnPopupFragments.Add(@<Anchor Disabled="@(dgModel!.IsCurrentRowFrozen() || currentSortedCol && sortedType == SortType.Asc)" OnClick="@(async () => 
+        @if (sizable)
+        {
+            bool sized = dataGrid!.HasLayoutSize(colName);
+            columnPopupFragments.Add(@<Anchor Disabled="@(dgModel?.IsCurrentRowFrozen() == true || !sized)" OnClick="@(async () =>
                 {
                     await _columnPopup!.CloseAsync();
-                    dgModel.SetSortedColumn(colName, true);
+                    dataGrid.SetPreferredSize(colName, null);
+                    dataGrid.EnsureColumnIsShown(colName);
+                    await Param.Grid.RepaintAsync();
+                })">
+                @Texts.Get(TextKeys.DefaultSize)
+                </Anchor>);
+        }
+        @if (sortable && Param.Column.IsSortable()) {
+            IReadOnlyList<SortedColumn> keys = dgModel!.GetSortedColumns();
+            int pos = IndexOf(keys, colName);
+            bool multi = dgModel.IsMultiSortable();
+            bool frozen = dgModel.IsCurrentRowFrozen();
+            bool alone = keys.Count == 1 && pos == 0;
+            RenderFragment sortContent =
+                @<text>
+                    @hcontent
+                    @if (pos >= 0) {
+                        <span class="glazor icon accent @(keys[pos].Asc ? "sort-asc" : "sort-desc")" aria-hidden="true"></span>
+                        @if (keys.Count > 1) {
+                            <span class="glazor sort-rank" aria-hidden="true">@(pos + 1)</span>
+                        }
+                        @if (pos > 0) {   @* aria-sort marks the first key only *@
+                            <span class="glazor visually-hidden">@string.Format(Texts.Get(keys[pos].Asc ? TextKeys.SortKeyAscending : TextKeys.SortKeyDescending), pos + 1)</span>
+                        }
+                    }
+                </text>;
+            @* a link of its own rather than an Anchor, whose OnClick does not carry Shift *@
+            @if (frozen) {
+                <a role="link" aria-disabled="true" class="glazor disabled sort">@sortContent</a>
+            }
+            else {
+                <a href="#" class="glazor enabled sort" @onclick:preventDefault @onclick="@(async (MouseEventArgs e) =>
+                    {
+                        dgModel.SetSortedColumns(e.ShiftKey && multi ? ShiftClickedSort(keys, colName) : ClickedSort(keys, colName));
+                        await Param.Grid.RepaintAsync();
+                    })">@sortContent</a>
+            }
+            if (columnPopupFragments.Any())
+                columnPopupFragments.Add(null);  // separator
+            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && keys[0].Asc)" OnClick="@(async () =>
+                {
+                    await _columnPopup!.CloseAsync();
+                    dgModel.SetSortedColumns([new(colName, true)]);
                     await Param.Grid.RepaintAsync();
                 })">
                 @Texts.Get(TextKeys.SortAscending) <span class="glazor icon accent sort-asc" aria-hidden="true"></span>
                 </Anchor>);
-            columnPopupFragments.Add(@<Anchor Disabled="@(dgModel!.IsCurrentRowFrozen() || currentSortedCol && sortedType == SortType.Desc)" OnClick="@(async () =>
+            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && !keys[0].Asc)" OnClick="@(async () =>
                 {
                     await _columnPopup!.CloseAsync();
-                    dgModel.SetSortedColumn(colName, false);
+                    dgModel.SetSortedColumns([new(colName, false)]);
                     await Param.Grid.RepaintAsync();
                 })">
                 @Texts.Get(TextKeys.SortDescending) <span class="glazor icon accent sort-desc" aria-hidden="true"></span>
                 </Anchor>);
-            columnPopupFragments.Add(@<Anchor Disabled="@(dgModel!.IsCurrentRowFrozen() || !currentSortedCol)" OnClick="@(async () =>
+            @if (multi && pos != 0 && keys.Any(k => k.Name != colName)) {   @* after the keys there are, the first excepted *@
+                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && keys[pos].Asc)" OnClick="@(async () =>
+                    {
+                        await _columnPopup!.CloseAsync();
+                        dgModel.SetSortedColumns(ThenSort(keys, colName, true));
+                        await Param.Grid.RepaintAsync();
+                    })">
+                    @Texts.Get(TextKeys.ThenSortAscending) <span class="glazor icon accent sort-asc" aria-hidden="true"></span>
+                    </Anchor>);
+                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && !keys[pos].Asc)" OnClick="@(async () =>
+                    {
+                        await _columnPopup!.CloseAsync();
+                        dgModel.SetSortedColumns(ThenSort(keys, colName, false));
+                        await Param.Grid.RepaintAsync();
+                    })">
+                    @Texts.Get(TextKeys.ThenSortDescending) <span class="glazor icon accent sort-desc" aria-hidden="true"></span>
+                    </Anchor>);
+            }
+            @if (multi && pos >= 0 && keys.Count > 1) {
+                columnPopupFragments.Add(@<Anchor Disabled="@frozen" OnClick="@(async () =>
+                    {
+                        await _columnPopup!.CloseAsync();
+                        dgModel.SetSortedColumns(keys.Where(k => k.Name != colName));
+                        await Param.Grid.RepaintAsync();
+                    })">
+                    @Texts.Get(TextKeys.RemoveFromSort)
+                    </Anchor>);
+            }
+            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos < 0)" OnClick="@(async () =>
                 {
                     await _columnPopup!.CloseAsync();
-                    dgModel.SetSortedColumn(null, true);
+                    dgModel.SetSortedColumns([]);
                     await Param.Grid.RepaintAsync();
                 })">
                 @Texts.Get(TextKeys.NoSort)

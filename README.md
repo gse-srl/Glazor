@@ -63,9 +63,9 @@ taken from the tag that matches your Glazor version. Its code samples are compil
 registers an `IGlazorTexts` for other wording or languages. See
 [Architecture › Localization](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md#localization).
 
-**Themable** — every colour and icon is a `--glazor-*` custom property; a dark theme ships as `glazor-dark.css`, a light one as `glazor-paper.css`, and a
-host redefines the properties for its own. No images and no icon font: every icon is an SVG mask that takes the theme's
-colours. See
+**Themable** — every colour and icon is a `--glazor-*` custom property; a dark theme ships as `glazor-dark.css`,
+light ones as `glazor-paper.css` and `glazor-very-light.css`, and a host redefines the properties for its own. No
+images and no icon font: every icon is an SVG mask that takes the theme's colours. See
 [Architecture › Theming](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md#theming).
 
 ## Screenshots

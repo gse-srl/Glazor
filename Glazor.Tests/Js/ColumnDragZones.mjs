@@ -1,6 +1,6 @@
 // Drives ColumnDrag.razor.js against a fake header 500 px wide: a fixed column at 0-100, three columns that move, A at 100-200,
-// B at 200-300 and C at 300-400, each with its place, and the right arrow's room at 400-500. Column A holds a grip, a label
-// and a column menu. Prints as JSON, for each gesture, what reached .NET and what the page saw.
+// B at 200-300 and C at 300-400, each with its place, and the right arrow's room at 400-500. Column A holds a grip, a label,
+// the handle that sizes it and a column menu. Prints as JSON, for each gesture, what reached .NET and what the page saw.
 // Usage: node ColumnDragZones.mjs <path to ColumnDrag.razor.js copied as .mjs>
 import { pathToFileURL } from "node:url";
 
@@ -145,7 +145,8 @@ const arrow = new FakeElement("th", { left: 400, right: 500 });
 const grip = new FakeElement("span", { classes: ["glazor", "icon", "grip"], left: 100, right: 110 });
 const label = new FakeElement("a", { left: 110, right: 200 });
 const menuItem = new FakeElement("a", { left: 120, right: 190 });
-a.append(grip, label, new FakeElement("dialog").append(menuItem));
+const sizer = new FakeElement("span", { classes: ["glazor", "col-sizer"], data: { glazorSizer: "A" }, left: 195, right: 200 });
+a.append(grip, label, sizer, new FakeElement("dialog").append(menuItem));
 head.append(new FakeElement("tr").append(fixed, a, b, c, arrow));
 
 let calls = [];
@@ -257,5 +258,10 @@ result.menu = await gesture(() => {
     move(170);
     release(170);
     return { swallowed: clickSwallowed(menuItem) };
+});
+result.sizer = await gesture(() => {
+    press(sizer, 198);
+    move(280);
+    release(280);
 });
 console.log(JSON.stringify(result));

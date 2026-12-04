@@ -27,6 +27,9 @@ public interface IDataGrid<TGridItem> : IGrid<TGridItem>
     /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnDragEnabled"/>
     public bool ColumnDragEnabled { get; }
 
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnResizeEnabled"/>
+    public bool ColumnResizeEnabled { get; }
+
     /// <inheritdoc cref="ADataGrid{TGridItem}.OnLayoutChanged"/>
     public Action? OnLayoutChanged { get; }
 

@@ -1,0 +1,52 @@
+﻿/* Very light, a white theme: the --glazor-* custom properties of glazor.css with near-white greys, a soft blue for the
+   current row and the main buttons, and amber for the accents. Link it after glazor.css, on a page with a white
+   background. */
+:root {
+    --glazor-color-scheme: light;
+    --glazor-fg: #1f2328;
+    --glazor-link: #2459a8;
+    --glazor-header-bg: #f3f4f6;
+    --glazor-header-fixed-bg: #f9fafb;
+    --glazor-header-fg: #4a5160;
+    --glazor-header-border: #e1e4e8;
+    --glazor-rule: #e1e4e8;
+    --glazor-row-odd-bg: #ffffff;
+    --glazor-row-even-bg: #fafbfc;
+    --glazor-row-current-bg: #eaf2fd;
+    --glazor-row-edited-bg: #dde9fb;
+    --glazor-cell-current-bg: #cfe0f8;
+    --glazor-no-data-fg: #7a828e;
+    --glazor-focus-outline: #2f6fd0;
+    --glazor-tree-indent: #f1f3f5;
+    --glazor-scroll-track-bg: #f5f6f8;
+    --glazor-scroll-handle-bg: #c9d3e0;
+    --glazor-scroll-button-bg: #e9ecf0;
+    --glazor-button-bg: #f6f7f9;
+    --glazor-button-fg: #1f2328;
+    --glazor-primary-bg: #2f6fd0;
+    --glazor-primary-fg: #ffffff;
+    --glazor-popup-bg: #ffffff;
+    --glazor-popup-border: #e4e7eb;
+    --glazor-popup-shadow: 0 6px 18px rgba(30, 40, 60, 0.10);
+    --glazor-popup-hover-bg: #f5f7fa;
+    --glazor-overlay-shadow: 0 12px 32px rgba(30, 40, 60, 0.18);
+    --glazor-backdrop: rgba(20, 25, 35, 0.35);
+    --glazor-spinner: #2f6fd0;
+    --glazor-spinner-backdrop: rgba(20, 25, 35, 0.12);
+    --glazor-clamper-mark: #fff3b0;
+    --glazor-clamper-popup-bg: #ffffff;
+    --glazor-clamper-popup-border: #8a919c;
+    --glazor-message-bg: #ffffff;
+    --glazor-message-border: #c93a3a;
+    --glazor-message-icon: #c93a3a;
+    --glazor-message-icon-bg: #ffffff;
+    --glazor-icon-accent: #d9730d;
+    --glazor-tab-border: #e1e4e8;
+    --glazor-tab-secondary-border: #eceef1;
+    --glazor-tab-bg: #ffffff;
+    --glazor-tab-label-inactive-bg: #f3f4f6;
+    --glazor-tab-label-disabled-bg: #f9fafb;
+    --glazor-tab-label-fg: #1f2328;
+    --glazor-tab-label-inactive-fg: #6a7280;
+    --glazor-tab-label-disabled-fg: #aab0b8;
+}

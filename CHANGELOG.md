@@ -2,6 +2,33 @@
 
 What changed in each release of `Glazor` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
 
+## 1.1.3 (2026-12-04)
+
+### Added
+
+- A `Layoutable` grid lets the user size a column: by dragging the right border of its header, where the column follows the
+  pointer, or with the layout dialog's size field; the column menu's and the dialog's Default size put back the column's
+  own. `ColumnResizeEnabled`, on by default, turns all of them off.
+- Sorting by several columns: a Shift+click on a header adds its column as a further key, and the column menu's Then sort
+  and Remove from sort do the same; each key shows its place. `SetSortedColumns` and `GetSortedColumns` on the models take
+  and give the keys, and the memento saves them all. On an EF model the database sorts when every key is an `EFProperty`
+  column.
+- The `glazor-very-light.css` theme: white, with near-white greys, a soft blue for the current row and the main buttons and
+  amber for the accents.
+
+### Changed
+
+- Under `ShowColumnGroups` the cell above columns without a group is hatched and has no border, alike above fixed columns,
+  so it reads apart from a group with no label.
+- `IDataGridModel` gives and takes the sort as keys: a model of the host's own implements `GetSortedColumns` and
+  `SetSortedColumns`, and `SetSortedColumn` is a default member that calls `SetSortedColumns`, as the
+  `DataGridModelWrapper`'s, no longer virtual, does: a wrapper that changes the sort overrides `SetSortedColumns`.
+
+### Removed
+
+- `GetSortedColumn`, `GetSortType` and the `SortType` enum: `GetSortedColumns` gives the keys, the first one with its
+  direction. `EFDataGridModel.ReadRequest`'s `SortedColumn` and `SortedAsc`: `SortedColumns` carries every key.
+
 ## 1.1.2 (2026-12-02)
 
 ### Added

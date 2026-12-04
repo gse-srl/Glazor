@@ -1,4 +1,4 @@
-using Glazor.Grds;
+﻿using Glazor.Grds;
 using Glazor.Grds.Filters;
 using Glazor.Grds.Mdls;
 using Glazor.Grds.Props;
@@ -67,8 +67,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     private RestorePoint? _memento;
     private int _version;
 
-    private string? _sortedColumn;
-    private bool _sortedAsc = true;
+    private IReadOnlyList<SortedColumn> _sort = [];
     private bool _unsortedInMemory;   // a row set at its index, or a read that failed: the type-ahead sorts the rows read again before it searches them
 
     private readonly FiltersDefs _filtersDefs;
@@ -433,11 +432,11 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         /// <summary>The filters by column name; <see cref="FilterQueryable"/> adds those the database applies.</summary>
         public required IReadOnlyDictionary<string, AFilterDef> FilterDefs { get; init; }
 
-        /// <summary>The sorted column, null for none; the database sorts it when it is an <c>EFProperty</c> column.</summary>
-        public string? SortedColumn { get; init; }
-
-        /// <summary>Whether <see cref="SortedColumn"/> is sorted ascending.</summary>
-        public bool SortedAsc { get; init; } = true;
+        /// <summary>
+        /// The columns sorted by, the first deciding; the database sorts them when every one is an <c>EFProperty</c> column, and
+        /// otherwise they are sorted in memory. Empty for none.
+        /// </summary>
+        public IReadOnlyList<SortedColumn> SortedColumns { get; init; } = [];
     }
 
     /// <summary>
@@ -448,9 +447,9 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     protected virtual IQueryable<TGridItem> CompleteQueryable(TDbContext dbContext, IQueryable<TGridItem> query, ReadRequest request)
     {
         (bool readAll, int rowIndex, int requestedCount) = (request.ReadAll, request.RowIndex, request.RequestedCount);
-        string? sortedColumn = request.SortedColumn;
-        IColumnInfo<TGridItem>? sortInfo = sortedColumn == null ? null : GetColumnInfo(GetColumnIndex(sortedColumn));
-        if (!readAll && sortInfo?.QueryPushDownEnabled != true)
+        IReadOnlyList<SortedColumn> keys = request.SortedColumns;
+        bool sortsInDatabase = SortsInDatabase(keys);
+        if (!readAll && !sortsInDatabase)
         {
             // Paging by offset needs a total order; done before the filters, whose Where would hide the host's OrderBy from ThenBy
             if (typeof(IOrderedQueryable<TGridItem>).IsAssignableFrom(query.Expression.Type))
@@ -462,12 +461,11 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             // ordered before a projection from another type: left as it is
         }
         query = FilterQueryable(dbContext, query, request.FilterDefs);
-        if (sortInfo?.QueryPushDownEnabled == true)
+        if (sortsInDatabase)
         {
             if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Sorting data on db: {colName}", sortedColumn);
-            query = request.SortedAsc ? ItemKey.ThenBy(query.OrderBy(sortInfo.PropertyExpression!), true)
-                : ItemKey.ThenBy(query.OrderByDescending(sortInfo.PropertyExpression!), false);
+                logger.LogDebug("Sorting data on db: {colNames}", string.Join(", ", keys.Select(k => k.Name)));
+            query = ItemKey.OrderBy(query, [.. keys.Select(k => (GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!, k.Asc))]);
         }
         query = RefineQueryBeforeExec(dbContext, false, query);
         if (!readAll)
@@ -578,7 +576,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             IQueryable<TGridItem> query = CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null), new ReadRequest
             {
                 ReadAll = ReadAll, RowIndex = rowIndex, RequestedCount = count, FilterDefs = _filtersDefs.Definitions,
-                SortedColumn = _sortedColumn, SortedAsc = _sortedAsc,
+                SortedColumns = _sort,
             });
             // The size is a capacity hint only
             if (_pocos == null)
@@ -659,8 +657,11 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         }
     }
 
-    private bool SortsInMemory() =>
-        _sortedColumn != null && !GetColumnInfo(GetColumnIndex(_sortedColumn)).QueryPushDownEnabled;
+    // The database sorts only when it can sort every key: paging by offset cannot split an order between it and memory
+    private bool SortsInDatabase(IReadOnlyList<SortedColumn> keys) =>
+        keys.Count > 0 && keys.All(k => GetColumnInfo(GetColumnIndex(k.Name)).QueryPushDownEnabled);
+
+    private bool SortsInMemory() => _sort.Count > 0 && !SortsInDatabase(_sort);
 
     /// <summary>
     /// Sorts the specified list of items in memory according to the current sort column and direction, if query
@@ -673,23 +674,18 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     protected void SortInMemory(ISortableList<TGridItem> pocos)
     {
         _unsortedInMemory = false;
-        if (_sortedColumn != null)
+        if (SortsInMemory())
         {
-            int colIdx = GetColumnIndex(_sortedColumn.RequireNotNull());
-            IColumnInfo<TGridItem> cinfo = GetColumnInfo(colIdx);
-            if (!cinfo.QueryPushDownEnabled)
-            {
-                if (logger.IsEnabled(LogLevel.Debug))
-                    logger.LogDebug("Sorting data in memory: {colName}", _sortedColumn);
-                var colComparer = new ColumnComparer<TGridItem>(this, GetComparerForColumn(colIdx), _sortedAsc, colIdx);
-                IComparer<TGridItem> comparer =
-                    Comparers.Combo(colComparer, Comparer<TGridItem>.Create((gi1, gi2) =>
-                    {
-                        int res = ItemKey.Compare(gi1, gi2);
-                        return _sortedAsc ? res : -Math.Sign(res);   // -int.MinValue is int.MinValue
-                    }));
-                pocos.Sort(comparer);
-            }
+            if (logger.IsEnabled(LogLevel.Debug))
+                logger.LogDebug("Sorting data in memory: {colNames}", string.Join(", ", _sort.Select(k => k.Name)));
+            bool asc = _sort[0].Asc;   // the key follows the first key's direction, as in the query
+            IComparer<TGridItem> comparer =
+                Comparers.Combo(SortKeys.Comparer(this, _sort, GetComparerForColumn), Comparer<TGridItem>.Create((gi1, gi2) =>
+                {
+                    int res = ItemKey.Compare(gi1, gi2);
+                    return asc ? res : -Math.Sign(res);   // -int.MinValue is int.MinValue
+                }));
+            pocos.Sort(comparer);
         }
     }
 
@@ -836,7 +832,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     /// </summary>
     public override IColumn<TGridItem>? RemoveColumn(string columnName)
     {
-        bool changed = columnName == _sortedColumn || _filtersDefs.Definitions.ContainsKey(columnName);
+        bool sorted = _sort.Any(k => k.Name == columnName);
+        bool changed = sorted || _filtersDefs.Definitions.ContainsKey(columnName);
         if (changed && IsCurrentRowFrozen())
             // before anything changes: ForceReload would refuse it anyway
             throw new InvalidOperationException("A pending edit or insert holds the current row");
@@ -845,8 +842,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         IColumn<TGridItem>? res = base.RemoveColumn(columnName);
         if (res == null)
             return null;
-        if (columnName == _sortedColumn)
-            _sortedColumn = null;
+        if (sorted)
+            _sort = [.. _sort.Where(k => k.Name != columnName)];
         _filtersDefs.Remove(columnName);
         if (changed)
             ForceReload(true);
@@ -872,42 +869,40 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     }
 
     /// <inheritdoc/>
-    public string? GetSortedColumn()
-    {
-        return _sortedColumn;
-    }
-
-    /// <inheritdoc/>
-    public SortType GetSortType()
-    {
-        return _sortedColumn == null ? SortType.None : _sortedAsc ? SortType.Asc : SortType.Desc;
-    }
-
-    /// <inheritdoc/>
     public void SetSortedColumn(string? columnName, bool ascending)
     {
-        if (_sortedColumn == columnName && (columnName == null || _sortedAsc == ascending))   // no sort has no direction
+        SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<SortedColumn> GetSortedColumns() => _sort;
+
+    /// <inheritdoc/>
+    /// <remarks>The database sorts when every column is an <c>EFProperty</c> one; any other sorts them all in memory.</remarks>
+    public void SetSortedColumns(IEnumerable<SortedColumn> columns)
+    {
+        IReadOnlyList<SortedColumn> keys = [.. columns];
+        if (keys.SequenceEqual(_sort))
             return;
         if (IsCurrentRowFrozen())
             throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (columnName != null && GetColumnIndex(columnName) < 0)
-            throw new ArgumentException($"Column not found: {columnName}");
-        if (columnName != null)   // a column the user cannot sort may still be sorted in code
-            PocoColumnComparer.CheckCanSort(columnName, GetColumn(GetColumnIndex(columnName)).GetValueType(), GetComparerForColumn(GetColumnIndex(columnName)));
+        keys = SortKeys.Checked(this, keys, GetComparerForColumn);
         _memento ??= CreateRestorePoint();   // under the current order: it may have to fetch the current row
-        _sortedColumn = columnName;
-        _sortedAsc = ascending;
+        _sort = keys;
         if (!ReadAll && SortsInMemory())
-            logger.LogWarning("Sorting {colName} in memory: only the rows read so far are sorted, and they are sorted again as more are read. Give the column an EFProperty expression, or set ReadAll", columnName);
+            logger.LogWarning("Sorting {colNames} in memory: only the rows read so far are sorted, and they are sorted again as more are read. Give each sorted column an EFProperty expression, or set ReadAll", string.Join(", ", keys.Select(k => k.Name)));
         ForceReload(true);
     }
+
+    /// <inheritdoc/>
+    public bool IsMultiSortable() => true;
 
     /// <inheritdoc/>
     public async ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default)
     {
         if (IsCurrentRowFrozen())
             throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (_sortedColumn == null)
+        if (_sort.Count == 0)
             throw new InvalidOperationException($"No sorted column");
         SyncImpl(ct);
         if (_unsortedInMemory && SortsInMemory())
@@ -915,13 +910,15 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             SortInMemoryFollowing(CurrentKeyUnderASortInMemory());
             ++_version;
         }
-        int colIdx = GetColumnIndex(_sortedColumn);
+        // on the first key: the rows are in its order whatever the later keys
+        int colIdx = GetColumnIndex(_sort[0].Name);
+        bool asc = _sort[0].Asc;
         var comparator = GetComparerForColumn(colIdx);
         double multiplier = 1.0;
         while (true)
         {
             var data = GetDataView();
-            int res = PocoColumnComparer.BinarySearch(data, this, colIdx, value, _sortedAsc, comparator);
+            int res = PocoColumnComparer.BinarySearch(data, this, colIdx, value, asc, comparator);
             // ~res is the insertion point: before a loaded row means final; a sort in memory covers only the rows read
             if (res >= 0 || ~res < data.Count || _allDataRead || SortsInMemory())
                 return res;
@@ -1083,15 +1080,18 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     private protected virtual bool ShownDespiteTheFilter(TGridItem item) => false;
 
     /// <summary>
-    /// The values the database pages by: the pushed-down sort, or else the base query's own order, then the key.
+    /// The values the database pages by: the sort when the database sorts every key, or else the base query's own order, then
+    /// the key.
     /// </summary>
     /// <returns>null when the base query's order reads more than the row's own members, so that any change may move the row.</returns>
     private protected async ValueTask<object?[]?> PagingOrderValuesAsync(TGridItem item, CancellationToken ct = default)
     {
-        List<object?> values = new(3);
-        IColumnInfo<TGridItem>? sortInfo = _sortedColumn == null ? null : GetColumnInfo(GetColumnIndex(_sortedColumn));
-        if (sortInfo?.QueryPushDownEnabled == true)
-            values.Add(sortInfo.Property.GetterFunc(item));
+        List<object?> values = new(_sort.Count + 2);
+        if (SortsInDatabase(_sort))
+        {
+            foreach (SortedColumn key in _sort)
+                values.Add(GetColumnInfo(GetColumnIndex(key.Name)).Property.GetterFunc(item));
+        }
         else
         {
             if (await BaseQueryOrderAsync(ct) is not { } baseOrder)

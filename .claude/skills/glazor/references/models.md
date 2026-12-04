@@ -53,7 +53,7 @@ _model.SetCurrentItem(item);
 int idx = _model.RowIndexOf(item);
 if (idx >= 0) _model.SetCurrentRow(idx);
 _model.ApplyFilters([]);   // clear all filters
-_model.SetSortedColumn("descr", ascending: true);
+_model.SetSortedColumn("descr", ascending: true);   // or SetSortedColumns([new("descr", true), new("id", false)])
 ```
 
 `RowIndexOf` scans, with a fast path for the current row. That is inherent — membership on an unindexed list

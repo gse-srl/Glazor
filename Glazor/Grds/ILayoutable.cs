@@ -22,6 +22,9 @@ public interface ILayoutable<TGridItem>
     /// <inheritdoc cref="ADataGrid{TGridItem}.SetPreferredSize"/>
     void SetPreferredSize(string columnName, int? size);
 
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnResizeEnabled"/>
+    bool ColumnResizeEnabled { get; }
+
     /// <inheritdoc cref="IGrid{TGridItem}.GetModel"/>
     IGridModel<TGridItem> GetModel();
 

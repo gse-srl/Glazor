@@ -809,7 +809,7 @@ public class FilterRulesTests
             .Add(g => g.ChildContent, Columns(false)));
         await cut.InvokeAsync(() => model.SetSortedColumn("Value", true));
         cut.Render(ps => ps.Add(g => g.ChildContent, Columns(true)));
-        Assert.That(model.GetSortedColumn(), Is.Null);
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
         Assert.DoesNotThrowAsync(async () =>
         {
             await cut.InvokeAsync(() => cut.Instance.SetFilter("Name", new DefaultDef { Value = "a" }));
@@ -842,10 +842,10 @@ public class FilterRulesTests
         model.AddColumn("Price", new Column<Item, Money>("Price") { Sortable = false }, i => i.Price);
         model.SetSortedColumn("Price", true);
         var cut = ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner()));
-        Assert.That(model.GetSortedColumn(), Is.EqualTo("Price"), "the first render");
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Price"), "the first render");
         await cut.InvokeAsync(() => model.AddColumn("Id", new Column<Item, int>("Id"), i => i.Id));
         cut.Render();
-        Assert.That(model.GetSortedColumn(), Is.EqualTo("Price"), "a column added beside it");
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Price"), "a column added beside it");
     }
     public enum Renamed
     {
@@ -895,6 +895,6 @@ public class FilterRulesTests
             .Add(g => g.ChildContent, Columns(true)));
         await cut.InvokeAsync(() => model.SetSortedColumn("Price", true));
         cut.Render(ps => ps.Add(g => g.ChildContent, Columns(false)));
-        Assert.That(model.GetSortedColumn(), Is.EqualTo("Price"));
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Price"));
     }
 }

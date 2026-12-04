@@ -15,22 +15,29 @@ public interface IDataGridModel<TGridItem> : IGridModel<TGridItem>
     bool IsSortable();
 
     /// <summary>
-    /// Changes the sort order if the model is sortable.
+    /// The columns the rows are sorted by: the first decides, each next one orders the rows the ones before leave equal. Empty
+    /// when the rows are not sorted.
     /// </summary>
+    IReadOnlyList<SortedColumn> GetSortedColumns();
+
+    /// <summary>
+    /// Sorts by these columns, the first deciding and each next one ordering the rows the ones before leave equal; none for no
+    /// sort. Give each column's direction: <see cref="SortedColumn.Asc"/> defaults to false, descending. A model that is not
+    /// <see cref="IsMultiSortable"/> takes one column only.
+    /// </summary>
+    /// <exception cref="ArgumentException">A column the model does not have, one named twice, one whose values cannot be
+    /// compared, or more than one on a model that is not <see cref="IsMultiSortable"/>.</exception>
+    /// <exception cref="InvalidOperationException">A pending edit or insert holds the current row.</exception>
+    void SetSortedColumns(IEnumerable<SortedColumn> columns);
+
+    /// <summary>Sorts by one column, or by none when <paramref name="columnName"/> is null: <see cref="SetSortedColumns"/> with that key.</summary>
     /// <param name="columnName">The name of the column to sort.</param>
     /// <param name="ascending">True for ascending order; false for descending.</param>
-    void SetSortedColumn(string? columnName, bool ascending);
+    void SetSortedColumn(string? columnName, bool ascending) =>
+        SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
 
-    /// <summary>
-    /// Gets the sorted column name, or null if none.
-    /// </summary>
-    /// <returns>The sorted column name.</returns>
-    string? GetSortedColumn();
-
-    /// <summary>
-    /// Indicates whether the sorted order is ascending, descending, or not sorted.
-    /// </summary>
-    SortType GetSortType();
+    /// <summary>Whether <see cref="SetSortedColumns"/> takes more than one column; false unless the model says so.</summary>
+    bool IsMultiSortable() => false;
 
     /// <summary>
     /// Searches for the given value in the currently sorted column.
@@ -90,15 +97,5 @@ public interface IDataGridModel<TGridItem> : IGridModel<TGridItem>
 
     /// <summary>Whether a filter that is not void is applied to any column.</summary>
     bool IsFiltered();
-}
-
-/// <summary>How a model is sorted, as <c>GetSortType</c> gives it: not at all, ascending or descending.</summary>
-public enum SortType {
-    /// <summary>No column is sorted.</summary>
-    None = 0,
-    /// <summary>The sorted column is ascending.</summary>
-    Asc,
-    /// <summary>The sorted column is descending.</summary>
-    Desc,
 }
 

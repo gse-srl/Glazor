@@ -69,10 +69,20 @@ table.grigliaria ::deep thead td.no-group {
     font-size: 9pt;
 }
 
-table.grigliaria ::deep thead th.fixed,
-table.grigliaria ::deep thead td.no-group.fixed {
+table.grigliaria ::deep thead th.fixed {
     background-color: var(--glazor-header-fixed-bg);
     border-color: var(--glazor-header-border);
+}
+
+/* above columns with no group, fixed or not: hatched and with no border, so it reads as no group rather than a group with no
+   label. One line 1 px across in an 8 px tile: repeated on whole pixels every line falls alike, where a repeating gradient
+   drew the first ones blurred */
+table.grigliaria ::deep thead td.no-group {
+    border-color: transparent;
+    --hatch: color-mix(in srgb, var(--glazor-header-fg) 25%, transparent);
+    background-image: linear-gradient(135deg, var(--hatch) 0 3.125%, transparent 3.125% 46.875%, var(--hatch) 46.875% 53.125%,
+        transparent 53.125% 96.875%, var(--hatch) 96.875%);
+    background-size: 8px 8px;
 }
 
 /* the layout button's and the column arrows' cells: with the padding their icons would be wider than the cell, and not centered */

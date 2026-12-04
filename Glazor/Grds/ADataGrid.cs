@@ -78,6 +78,13 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     [Parameter]
     public bool ColumnDragEnabled { get; set; } = true;
 
+    /// <summary>
+    /// Lets the user size a column, on a <see cref="Layoutable"/> grid: by dragging the right border of its header, with the
+    /// column menu's Default size and with the layout dialog's size field. A size is a layout change.
+    /// </summary>
+    [Parameter]
+    public bool ColumnResizeEnabled { get; set; } = true;
+
     // Whether a header can be dragged now: a pending edit or insert holds the columns as the column menu does
     internal bool IsColumnDragActive() => Layoutable && ColumnDragEnabled && !GetModel().IsCurrentRowFrozen();
 
@@ -106,7 +113,9 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
     private Dictionary<string, AFilterDef>? _pendingFilters;   // restored for columns not registered yet
     private HashSet<string>? _filtersToDrop;   // of columns registered again unable to take their filter, or on which it is void
     private bool _sortToDrop;   // the sorted column registered again with values that cannot be compared
-    private SortedColumn? _pendingSort;
+    private IReadOnlyList<SortedColumn>? _pendingSort;   // a restored sort naming columns not registered yet, in its saved order
+    private HashSet<string>? _sortSetAside;   // those columns
+    private IReadOnlyList<SortedColumn> _restoredSort = [];   // the part of it applied, which the model keeps until the sort changes
     private IDataGridModel<TGridItem>? _pendingModel;   // the model they wait on, unwrapped: the first one rendered after the restore
     private HashSet<string>? _knownColumns;   // the model's columns when the columns to show were last computed
     private bool _arrangedEarly;   // the columns to show set in code before the first render
@@ -650,11 +659,27 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         string columnName = model.GetColumnName(columnIndex);
         if (columnName == null)
             throw new ArgumentException($"No name for column: {columnIndex}");
+        if (_sizePreview != null && _sizePreview.Column == columnName)
+            return new XColumnWrapper(fmd, _sizePreview.Size);
         if (!_layout.attributes.TryGetValue(columnName, out var attr))
             return fmd;
         IColumn<TGridItem> fake = new XColumnWrapper(fmd, attr.PreferredSize);
         return fake;
     }
+
+    // Whether the layout sets the column's size; read on every render, so without the copy GetLayout makes
+    internal bool HasLayoutSize(string columnName) => _layout?.attributes.ContainsKey(columnName) == true;
+
+    // The size a border drag shows before its release, out of the layout: no layout change and nothing in a memento until then
+    private protected SizePreview? _sizePreview;
+
+    /// <param name="Column">The column being sized.</param>
+    /// <param name="Size">The size it is shown at.</param>
+    /// <param name="DeltaIdx">The columns' scroll when the drag started, for a cancel to put back.</param>
+    /// <param name="StartSize">The column's size when the drag started.</param>
+    /// <param name="StartShownSum">The sizes of the columns in view then.</param>
+    /// <param name="StartAllShown">Whether every column to show was in view then.</param>
+    private protected sealed record SizePreview(string Column, int Size, int DeltaIdx, int StartSize, int StartShownSum, bool StartAllShown);
 
     /// <summary>
     /// Scrolls a grid with a <see cref="HorzResizer"/> so that the column is in its window.
@@ -913,7 +938,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             (_filtersToDrop ??= []).Add(columnName);
         // only a column that comes back with another type: one that keeps its type, its Sortable changed or not, the model
         // compares as before, with a comparer of its own the grid cannot see
-        if (colIdx >= 0 && model.GetSortedColumn() == columnName && model.GetColumn(colIdx).GetValueType() != column.GetValueType()
+        if (colIdx >= 0 && model.GetSortedColumns().Any(k => k.Name == columnName) && model.GetColumn(colIdx).GetValueType() != column.GetValueType()
             && !CanCompareValues(column))
             _sortToDrop = true;   // the model's sort would throw in the render
     }
@@ -936,9 +961,10 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         if (_sortToDrop)
         {
             _sortToDrop = false;
-            int sortedIdx = model.GetSortedColumn() is { } sorted ? model.GetColumnIndex(sorted) : -1;
-            if (sortedIdx >= 0 && !CanCompareValues(model.GetColumn(sortedIdx)))
-                model.SetSortedColumn(null, true);
+            IReadOnlyList<SortedColumn> keys = model.GetSortedColumns();
+            List<SortedColumn> kept = [.. keys.Where(k => model.GetColumnIndex(k.Name) is int colIdx && (colIdx < 0 || CanCompareValues(model.GetColumn(colIdx))))];
+            if (kept.Count != keys.Count)
+                model.SetSortedColumns(kept);
         }
         if (_filtersToDrop == null)
             return;
@@ -1047,7 +1073,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         var model = GetModel();
         return new Memento(GetLayout()?.Clone(cn => model.GetColumnIndex(cn) >= 0),
             GetFilters().ToImmutableDictionary(),
-            model.GetSortedColumn() == null ? [] : [new(model.GetSortedColumn()!, model.GetSortType() == SortType.Asc)]);
+            [.. model.GetSortedColumns()]);
     }
 
     /// <summary>
@@ -1072,6 +1098,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             _lastMemento = _layout == null && memento?.Layout != null ? memento with { Layout = null } : memento;
             _pendingFilters = null;
             _pendingSort = null;
+            _sortSetAside = null;
             _pendingModel = null;
             _arrangedEarly = false;   // the restored layout replaces an arrangement made before it
             var model = GetModel();
@@ -1095,21 +1122,19 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
                     filtersDefs[en.Key] = filterDef;
             }
             model.ApplyFilters(filtersDefs);
-            var sorted = memento.SorterColumns is { Count: > 0 } sorter ? sorter[0] : null;
-            int sortedIdx = sorted == null ? -1 : model.GetColumnIndex(sorted.Name);
-            if (sortedIdx >= 0 && RestoredSortApplies(model, sortedIdx, sorted!.Name))
+            // a store written by hand may name a column twice: the first stands. A model that sorts by one column takes the first
+            List<SortedColumn> sorter = [.. (memento.SorterColumns ?? []).Where(k => k != null).DistinctBy(k => k.Name)];
+            if (!model.IsMultiSortable())
+                sorter = [.. sorter.Take(1)];
+            foreach (SortedColumn key in sorter.Where(k => model.GetColumnIndex(k.Name) < 0))
             {
-                model.SetSortedColumn(sorted.Name, sorted.Asc);
+                Logger.LogWarning("Persisted sort for unknown column: {Column}, applied if it is registered later", key.Name);
+                (_sortSetAside ??= []).Add(key.Name);
             }
-            else
-            {
-                if (sorted != null && sortedIdx < 0)
-                {
-                    Logger.LogWarning("Persisted sort for unknown column: {Column}, applied if it is registered later", sorted.Name);
-                    _pendingSort = sorted;
-                }
-                model.SetSortedColumn(null, true);
-            }
+            if (_sortSetAside != null)
+                _pendingSort = sorter;
+            _restoredSort = RestoredSortKeys(model, sorter, true);
+            model.SetSortedColumns(_restoredSort);
             RestoreLayout(memento.Layout);   // last: OnLayoutChanged sees the filters and sort restored, a memento saved there too
         }
         finally
@@ -1157,19 +1182,31 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
         return filterDef;
     }
 
-    // The column's values may have become ones that cannot be compared; a sort set in code on a column the user cannot sort applies
-    private bool RestoredSortApplies(IDataGridModel<TGridItem> model, int colIdx, string columnName)
+    // The keys of a restored sort the model takes now, in their saved order: those of columns it has, whose values can still be
+    // compared; a sort set in code on a column the user cannot sort applies
+    private List<SortedColumn> RestoredSortKeys(IDataGridModel<TGridItem> model, IReadOnlyList<SortedColumn> sorter, bool warn)
     {
-        IColumn<TGridItem> col = model.GetColumn(colIdx);
-        if (!model.IsSortable())
+        List<SortedColumn> keys = [];
+        foreach (SortedColumn key in sorter)
         {
-            Logger.LogWarning("Ignoring persisted sort for a model that cannot sort: {Column}", columnName);
-            return false;
+            int colIdx = model.GetColumnIndex(key.Name);
+            if (colIdx < 0)
+                continue;
+            if (!model.IsSortable())
+            {
+                if (warn)
+                    Logger.LogWarning("Ignoring persisted sort for a model that cannot sort: {Column}", key.Name);
+                continue;
+            }
+            if (!CanCompareValues(model.GetColumn(colIdx)))
+            {
+                if (warn)
+                    Logger.LogWarning("Ignoring persisted sort for column whose values cannot be compared: {Column}", key.Name);
+                continue;
+            }
+            keys.Add(key);
         }
-        if (CanCompareValues(col))
-            return true;
-        Logger.LogWarning("Ignoring persisted sort for column whose values cannot be compared: {Column}", columnName);
-        return false;
+        return keys;
     }
 
     // Once a restored filter's or sort's column registers: added only where the user has set none since, and not while an
@@ -1187,6 +1224,7 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             // A new model brings its own filters and sort
             _pendingFilters = null;
             _pendingSort = null;
+            _sortSetAside = null;
             return;
         }
         if (model.IsCurrentRowFrozen())
@@ -1212,11 +1250,24 @@ public abstract class ADataGrid<TGridItem> : AGrid<TGridItem>, IDataGrid<TGridIt
             if (_pendingFilters.Count == 0)
                 _pendingFilters = null;
         }
-        if (_pendingSort != null && model.GetColumnIndex(_pendingSort.Name) is int sortIdx && sortIdx >= 0)
+        // Each column set aside that registers takes its place in the saved order, while the sort is still the one the restore
+        // applied: one the user has set since stands
+        if (_pendingSort != null && _sortSetAside != null && _sortSetAside.RemoveWhere(name => model.GetColumnIndex(name) >= 0) > 0)
         {
-            if (model.GetSortedColumn() == null && RestoredSortApplies(model, sortIdx, _pendingSort.Name))
-                model.SetSortedColumn(_pendingSort.Name, _pendingSort.Asc);
-            _pendingSort = null;
+            if (model.GetSortedColumns().SequenceEqual(_restoredSort))
+            {
+                _restoredSort = RestoredSortKeys(model, [.. _pendingSort.Where(k => !_sortSetAside.Contains(k.Name))], false);
+                model.SetSortedColumns(_restoredSort);
+            }
+            else
+            {
+                _sortSetAside.Clear();
+            }
+            if (_sortSetAside.Count == 0)
+            {
+                _pendingSort = null;
+                _sortSetAside = null;
+            }
         }
     }
 }
@@ -1322,7 +1373,7 @@ public class GridLayout : IEquatable<GridLayout>
 }
 
 // Asc defaults to the type's own, the value options that skip defaults leave out of the JSON
-/// <summary>The column a grid is sorted by, as a <see cref="Memento"/> saves it.</summary>
+/// <summary>A column a grid is sorted by, with its direction: a key of <c>GetSortedColumns</c>, as a <see cref="Memento"/> saves it.</summary>
 /// <param name="Name">The column's name.</param>
 /// <param name="Asc">True for an ascending sort.</param>
 public record SortedColumn(string Name, bool Asc = false);
@@ -1334,7 +1385,7 @@ public record SortedColumn(string Name, bool Asc = false);
 /// </summary>
 /// <param name="Layout">The columns shown and the sizes the user set; null for a grid that is not layoutable.</param>
 /// <param name="FiltersDefs">The filters applied, by column name.</param>
-/// <param name="SorterColumns">The column the grid is sorted by, if any; empty when it is not sorted.</param>
+/// <param name="SorterColumns">The columns the grid is sorted by, the first deciding; empty when it is not sorted.</param>
 // Always written: strict options require them, and options that skip nulls or defaults would leave them out.
 // Only the derived type carries a "$type": a plain memento is written as before, and one without "$type" reads as a Memento.
 // A host's own derived memento is written as its nearest known ancestor, as it was before the derived type existed

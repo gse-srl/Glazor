@@ -166,6 +166,18 @@ public static class TextKeys
     public const string Label = "Label";
     /// <summary>English: "Pref. size".</summary>
     public const string PreferredSize = "PreferredSize";
+    /// <summary>English: "Default size".</summary>
+    public const string DefaultSize = "DefaultSize";
+    /// <summary>English: "Then sort ascending".</summary>
+    public const string ThenSortAscending = "ThenSortAscending";
+    /// <summary>English: "Then sort descending".</summary>
+    public const string ThenSortDescending = "ThenSortDescending";
+    /// <summary>English: "Remove from sort".</summary>
+    public const string RemoveFromSort = "RemoveFromSort";
+    /// <summary>English: "Sort key {0}, ascending".</summary>
+    public const string SortKeyAscending = "SortKeyAscending";
+    /// <summary>English: "Sort key {0}, descending".</summary>
+    public const string SortKeyDescending = "SortKeyDescending";
     /// <summary>English: "Show the row with all its columns".</summary>
     public const string ShowRow = "ShowRow";
     /// <summary>English: "Reload the data".</summary>

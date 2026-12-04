@@ -571,12 +571,12 @@ public class GridEdgeRenderTests
 
         TreeGridModel<Node> other = Tree(null, new("root", 0, true), new("child", 1));
         var restored = ctx.Render<Treegliaria<Node>>(ps => ps.Add(g => g.Model, other));
-        Assert.That(other.GetSortedColumn(), Is.Null);
+        Assert.That(other.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
         await restored.InvokeAsync(() => restored.Instance.RestoreMemento(memento));
         restored.Render();
         Assert.Multiple(() =>
         {
-            Assert.That(other.GetSortedColumn(), Is.EqualTo("Level"));
+            Assert.That(other.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Level"));
             Assert.That(restored.Instance.CreateMemento(), Is.EqualTo(memento));
         });
     }
@@ -591,7 +591,7 @@ public class GridEdgeRenderTests
         TreeMemento memento = new(null, new Dictionary<string, AFilterDef>(), [new SortedColumn("Level", false)],
             new TreeState([new NodePath(["root"])], null));
         await cut.InvokeAsync(() => cut.Instance.RestoreMemento(memento));
-        Assert.That(tree.GetSortedColumn(), Is.EqualTo("Level"));
+        Assert.That(tree.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Level"));
     }
 
     /// <summary>A host's own tree model that keeps its tree state.</summary>
@@ -1163,13 +1163,12 @@ public class GridEdgeRenderTests
         }
 
         public bool IsSortable() => false;
-        public void SetSortedColumn(string? columnName, bool ascending)
+        public void SetSortedColumns(IEnumerable<SortedColumn> columns)
         {
-            if (columnName != null)
+            if (columns.Any())
                 throw new NotSupportedException();
         }
-        public string? GetSortedColumn() => null;
-        public SortType GetSortType() => SortType.None;
+        public IReadOnlyList<SortedColumn> GetSortedColumns() => [];
         public bool CanSearchOnSortedColumn() => false;
         public ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default) => throw new NotSupportedException();
         public bool IsFilterable() => false;
@@ -1327,6 +1326,72 @@ public class GridEdgeRenderTests
             });
         }
         Assert.That(right.Instance.Model.GetCurrentRow(), Is.EqualTo(0), "at the top");
+    }
+
+    /// <summary>
+    /// The layout dialog's size field sizes the shown list's current column at once; a size below 1 is not taken, Default size
+    /// clears the one set, and Cancel puts back the sizes the grid had.
+    /// </summary>
+    [Test]
+    public async Task LayoutDialogSizesTheCurrentColumnTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<Product> model = new(Rows(2));
+        model.AddColumn("C0", new Column<Product, string>("C0") { PreferredSize = 10 }, p => "a");
+        model.AddColumn("C1", new Column<Product, string>("C1") { PreferredSize = 11 }, p => "b");
+        var cut = ctx.Render<DialogGrid>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true));
+        await cut.InvokeAsync(() => cut.Instance.SetPreferredSize("C0", 12));
+        await cut.InvokeAsync(() => cut.Instance.OpenLayoutAsync());
+        var dialog = cut.FindComponent<LayoutDefDlg<Product>>();
+        var right = dialog.FindComponents<MultiSelGrid<LayoutDefDlg<Product>.ColumnInfo>>()
+            .Single(l => l.Instance.Model.GetRowCount() == 2);
+        await cut.InvokeAsync(() => right.Instance.Model.SetCurrentRow(1));
+        Assert.Multiple(() =>
+        {
+            Assert.That(dialog.Find(".size input").GetAttribute("value"), Is.EqualTo("11"), "follows the current row");
+            Assert.That(dialog.Find(".size button").HasAttribute("disabled"), Is.True, "the column's own size");
+        });
+
+        await cut.InvokeAsync(() => dialog.Find(".size input").ChangeAsync(new ChangeEventArgs { Value = "15" }));
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetLayout()!.Attributes["C1"].PreferredSize, Is.EqualTo(15), "applied at once");
+            Assert.That(right.Markup, Does.Contain(">15<"), "listed");
+            Assert.That(dialog.Find(".size button").HasAttribute("disabled"), Is.False);
+        });
+
+        await cut.InvokeAsync(() => dialog.Find(".size input").ChangeAsync(new ChangeEventArgs { Value = "0" }));
+        Assert.That(cut.Instance.GetLayout()!.Attributes["C1"].PreferredSize, Is.EqualTo(15), "0 is not a size");
+
+        await dialog.Find(".size button").ClickAsync(new());
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetLayout()!.Attributes.ContainsKey("C1"), Is.False, "the size set is cleared");
+            Assert.That(dialog.Find(".size input").GetAttribute("value"), Is.EqualTo("11"));
+        });
+
+        await cut.InvokeAsync(() => dialog.Find(".size input").ChangeAsync(new ChangeEventArgs { Value = "20" }));
+        await dialog.FindAll("button.cancel")[^1].ClickAsync(new());   // the lists' own filter dialogs have one too, ahead of this one
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.GetLayout()!.Attributes.ContainsKey("C1"), Is.False, "Cancel puts back the sizes");
+            Assert.That(cut.Instance.GetLayout()!.Attributes["C0"].PreferredSize, Is.EqualTo(12));
+        });
+    }
+
+    /// <summary>With ColumnResizeEnabled off the layout dialog has no size field and no Default size.</summary>
+    [Test]
+    public async Task LayoutDialogHidesTheSizeFieldTest()
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<Product> model = new(Rows(2));
+        model.AddColumn("C0", new Column<Product, string>("C0") { PreferredSize = 10 }, p => "a");
+        var cut = ctx.Render<DialogGrid>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
+            .Add(g => g.Layoutable, true).Add(g => g.ColumnResizeEnabled, false));
+        await cut.InvokeAsync(() => cut.Instance.OpenLayoutAsync());
+        var dialog = cut.FindComponent<LayoutDefDlg<Product>>();
+        Assert.That(dialog.FindAll(".size"), Is.Empty);
     }
 
     /// <summary>
@@ -1516,7 +1581,7 @@ public class GridEdgeRenderTests
         cut.Render();
         Assert.Multiple(() =>
         {
-            Assert.That(model.GetSortedColumn(), Is.Null, "no sort in the memento");
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null, "no sort in the memento");
             Assert.That(model.GetFilters(), Is.Empty, "no filters in the memento");
             Assert.That(cut.Instance.CreateMemento().SorterColumns, Is.Empty);
         });
@@ -1609,7 +1674,7 @@ public class GridEdgeRenderTests
             Assert.That(cut.Instance.CreateMemento(), Is.EqualTo(before));
             Assert.That(cut.Instance.GetColumnsToShow(), Does.Contain("Name"), "the layout");
             Assert.That(model.IsFiltered(), Is.False, "the filters");
-            Assert.That(model.GetSortedColumn(), Is.Null, "the sort");
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null, "the sort");
         });
     }
 

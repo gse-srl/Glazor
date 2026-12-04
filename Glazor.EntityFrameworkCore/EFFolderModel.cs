@@ -1,4 +1,4 @@
-using Glazor.Grds;
+﻿using Glazor.Grds;
 using Glazor.Grds.Filters;
 using Glazor.Grds.Mdls;
 using Glazor.Misc;
@@ -125,8 +125,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
     private TGridItem[] _zoomItems = [];   // as the last build found them, from the root
     private int _version;
 
-    private string? _sortedColumn;
-    private bool _sortedAsc = true;
+    private IReadOnlyList<SortedColumn> _sort = [];
     private readonly FiltersDefs _filtersDefs = new();
 
     private bool _disposed;
@@ -285,7 +284,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         List<object> path = PathOf(folder);
         _pendingReads.Add(async (reader, ct) =>
         {
-            if (!_children.TryGetValue(Key(item), out Level? level) || level.AllRead || !Equals(level.Order, DatabaseOrder()))
+            if (!_children.TryGetValue(Key(item), out Level? level) || level.AllRead || !SameOrder(level.Order, DatabaseOrder()))
                 return null;   // read again since, read to the end, or in an order the database no longer reads: the build reads it afresh
             int before = level.Items.Count;
             await ReadAsync(reader, level, item, ChildrenPageSize, ct);
@@ -321,17 +320,17 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         return path;
     }
 
-    private (string Column, bool Ascending)? DatabaseOrder()
-    {
-        if (_sortedColumn == null)
-            return null;
-        int colIdx = GetColumnIndex(_sortedColumn);
-        return colIdx >= 0 && GetColumnInfo(colIdx).QueryPushDownEnabled ? (_sortedColumn, _sortedAsc) : null;
-    }
+    // The sort when the database sorts every key, as for EFDataGridModel: a level cannot be read in an order split between it and memory
+    private IReadOnlyList<SortedColumn>? DatabaseOrder() =>
+        _sort.Count > 0 && _sort.All(k => GetColumnIndex(k.Name) is int colIdx && colIdx >= 0 && GetColumnInfo(colIdx).QueryPushDownEnabled)
+            ? _sort : null;
+
+    private static bool SameOrder(IReadOnlyList<SortedColumn>? order1, IReadOnlyList<SortedColumn>? order2) =>
+        order1 == null ? order2 == null : order2 != null && order1.SequenceEqual(order2);
 
     // The one rule for how a level is shown, sorted here or in the order the database read it: LevelAsync keeps, reads and
     // the rows are shown by it, and ReloadItemAsync reads again a level it leaves in the database's order
-    private bool InDatabaseOrder(Level level) => _sortedColumn == null || level.Order != null && Equals(level.Order, DatabaseOrder());
+    private bool InDatabaseOrder(Level level) => _sort.Count == 0 || level.Order != null && SameOrder(level.Order, DatabaseOrder());
 
     private async ValueTask BuildAsync(CancellationToken ct)
     {
@@ -411,8 +410,8 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
     {
         object? key = parent == null ? null : Key(parent);
         Level? level = parent == null ? _roots : _children.GetValueOrDefault(key!);
-        (string Column, bool Ascending)? order = DatabaseOrder();
-        if (level != null && (level.Reordered && InDatabaseOrder(level) || !Equals(level.Order, order) && !(level.AllRead && !InDatabaseOrder(level))))
+        IReadOnlyList<SortedColumn>? order = DatabaseOrder();
+        if (level != null && (level.Reordered && InDatabaseOrder(level) || !SameOrder(level.Order, order) && !(level.AllRead && !InDatabaseOrder(level))))
             level = null;
         if (level == null)
         {
@@ -461,13 +460,10 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         level.Offset += read.Count;
     }
 
-    private IQueryable<TGridItem> Ordered(IQueryable<TGridItem> query, (string Column, bool Ascending)? order)
+    private IQueryable<TGridItem> Ordered(IQueryable<TGridItem> query, IReadOnlyList<SortedColumn>? order)
     {
-        if (order is (string column, bool ascending))
-        {
-            Expression<Func<TGridItem, object?>> expr = GetColumnInfo(GetColumnIndex(column)).PropertyExpression!;
-            return ascending ? ItemKey.ThenBy(query.OrderBy(expr), true) : ItemKey.ThenBy(query.OrderByDescending(expr), false);
-        }
+        if (order is { Count: > 0 })
+            return ItemKey.OrderBy(query, [.. order.Select(k => (GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!, k.Asc))]);
         return typeof(IOrderedQueryable<TGridItem>).IsAssignableFrom(query.Expression.Type)
             ? ItemKey.ThenBy((IOrderedQueryable<TGridItem>)query, true)
             : ItemKey.WithTheKeyAfterTheLastOrdering(query)   // an AsNoTracking or a Where may follow the OrderBy
@@ -551,10 +547,9 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
 
     private IEnumerable<TGridItem> Sorted(List<TGridItem> items)
     {
-        if (_sortedColumn == null)
+        if (_sort.Count == 0)
             return items;
-        int colIdx = GetColumnIndex(_sortedColumn);
-        return items.Order(new ColumnComparer<TGridItem>(this, GetComparerForColumn(colIdx), _sortedAsc, colIdx));   // stable
+        return items.Order(SortKeys.Comparer(this, _sort, GetComparerForColumn));   // stable
     }
 
     // ---- reload and go to
@@ -939,14 +934,15 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
     /// <inheritdoc/>
     public override IColumn<TGridItem>? RemoveColumn(string columnName)
     {
-        if (columnName == _sortedColumn || _filtersDefs.Definitions.ContainsKey(columnName))
+        bool sorted = _sort.Any(k => k.Name == columnName);
+        if (sorted || _filtersDefs.Definitions.ContainsKey(columnName))
             ReadUpToCurrentRow();   // the rows are built again only then
         IColumn<TGridItem>? res = base.RemoveColumn(columnName);
         if (res == null)
             return null;
-        if (columnName == _sortedColumn)
+        if (sorted)
         {
-            _sortedColumn = null;
+            _sort = [.. _sort.Where(k => k.Name != columnName)];
             Invalidate();
         }
         if (_filtersDefs.Remove(columnName))
@@ -993,25 +989,27 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
     public bool IsSortable() => true;
 
     /// <inheritdoc/>
-    public string? GetSortedColumn() => _sortedColumn;
+    public void SetSortedColumn(string? columnName, bool ascending) =>
+        SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
 
     /// <inheritdoc/>
-    public SortType GetSortType() => _sortedColumn == null ? SortType.None : (_sortedAsc ? SortType.Asc : SortType.Desc);
+    public IReadOnlyList<SortedColumn> GetSortedColumns() => _sort;
 
     /// <inheritdoc/>
-    public void SetSortedColumn(string? columnName, bool ascending)
+    /// <remarks>Each level is sorted among siblings: by the database when every column is an <c>EFProperty</c> one, else in memory.</remarks>
+    public void SetSortedColumns(IEnumerable<SortedColumn> columns)
     {
-        if (_sortedColumn == columnName && (columnName == null || _sortedAsc == ascending))   // no sort has no direction
+        IReadOnlyList<SortedColumn> keys = [.. columns];
+        if (keys.SequenceEqual(_sort))
             return;
-        if (columnName != null && GetColumnIndex(columnName) < 0)
-            throw new ArgumentException($"Column not found: {columnName}");
-        if (columnName != null)   // a column the user cannot sort may still be sorted in code
-            PocoColumnComparer.CheckCanSort(columnName, GetColumn(GetColumnIndex(columnName)).GetValueType(), GetComparerForColumn(GetColumnIndex(columnName)));
+        keys = SortKeys.Checked(this, keys, GetComparerForColumn);
         ReadUpToCurrentRow();
-        _sortedColumn = columnName;
-        _sortedAsc = ascending;
+        _sort = keys;
         Invalidate();
     }
+
+    /// <inheritdoc/>
+    public bool IsMultiSortable() => true;
 
     /// <summary>Not supported on a tree.</summary>
     /// <exception cref="InvalidOperationException">Always: a tree's rows are not in one order to search.</exception>
@@ -1063,7 +1061,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
     }
 
     // The roots, or a folder's children: the virtual rows, then the rows read a page at a time in the database order given
-    private sealed class Level(List<TGridItem> virtualRows, (string Column, bool Ascending)? order)
+    private sealed class Level(List<TGridItem> virtualRows, IReadOnlyList<SortedColumn>? order)
     {
         public List<TGridItem> Virtual { get; } = virtualRows;
 
@@ -1075,7 +1073,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
 
         public bool Reordered { get; set; }   // a row was read again in place: Items is no longer in the order it was read in
 
-        public (string Column, bool Ascending)? Order { get; } = order;
+        public IReadOnlyList<SortedColumn>? Order { get; } = order;
     }
 
     // A row's place: its key under its parent's place, as a row under two parents has two places, each expanded on its own

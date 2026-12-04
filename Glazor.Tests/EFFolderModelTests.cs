@@ -426,6 +426,24 @@ public class EFFolderModelTests
         Assert.That(model.GetCurrentItem()!.Id, Is.EqualTo(R1), "hidden: on its nearest ancestor shown");
     }
 
+    /// <summary>Two EF columns sort a level in the database, the folders first and each kind by size, and the level still pages.</summary>
+    [Test]
+    public async Task TwoEFColumnsSortALevelInTheDatabaseTest()
+    {
+        using var model = NewModel(efSize: true);
+        model.AddEFColumn("Folder", new Column<Entry, bool>("Folder"), e => e.IsFolder);
+        model.SetSortedColumns([new("Folder", false), new("Size", true)]);
+        await model.FetchRowsAsync(0, 0);
+        int[] expected = [R2, R1, R3, .. Enumerable.Range(100, 25)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetCurrentRowCount(), Is.EqualTo(10), "still paged");
+            Assert.That(Ids(model), Is.EqualTo(expected.Take(10)));
+        });
+        await model.FetchRowsAsync(0, 100);
+        Assert.That(Ids(model), Is.EqualTo(expected), "the next passes in the same order");
+    }
+
     [Test]
     public async Task AnEFColumnSortsTheRootsInTheDatabaseTest()
     {
@@ -721,8 +739,7 @@ public class EFFolderModelTests
         await cut.FindAll("th").Single(th => th.TextContent.Contains("Name")).QuerySelector("a.enabled")!.ClickAsync(new());
         Assert.Multiple(() =>
         {
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Name"), "its header sorts the model");
-            Assert.That(model.GetSortType(), Is.EqualTo(SortType.Asc));
+            Assert.That(model.GetSortedColumns(), Is.EqualTo(new SortedColumn[] { new("Name", true) }), "its header sorts the model");
         });
     }
 

@@ -69,6 +69,96 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
             MoveColumnToShow(drop.ColumnName, drop.InsertIdx);
     }
 
+    private bool IsColumnSizingActive() => Layoutable && ColumnResizeEnabled && ShowHeader && !Model.IsCurrentRowFrozen();
+
+    // While a border is dragged the column is shown at the size the pointer asks for, measured, as the widths the script sends
+    // are, against the drag's start: measured against each step's own result, a window that refills would bounce the size back
+    // and forth. A drag after an edit started, or on a column that left the view, changes nothing
+    private void PreviewColumnSize(ColumnSizer.SizeEvent sized)
+    {
+        if (!IsColumnSizingActive() || sized.OldWidth <= 0 || !GetShownColumns().Contains(sized.ColumnName)
+            || _sizePreview != null && _sizePreview.Column != sized.ColumnName)
+            return;
+        int shown = GetColumn(Model.GetColumnIndex(sized.ColumnName)).GetPreferredSize();
+        SizePreview start = _sizePreview ?? new(sized.ColumnName, shown, GetDeltaColIdx(), shown,
+            GetShownColumns().Sum(name => Math.Max(0, GetColumn(Model.GetColumnIndex(name)).GetPreferredSize())),
+            GetShownColumns().Count() == GetColumnsToShow().Count());
+        if (start.StartSize < 1)
+            return;
+        int newSize = SizeAfterDrag(start.StartSize, start.StartShownSum, sized.NewWidth / sized.OldWidth, GetHorzDisplayedUnits(),
+            start.StartAllShown);
+        if (newSize == shown)
+            return;
+        _sizePreview = start with { Size = newSize };
+        EnsureColumnIsShown(sized.ColumnName);   // a wider column could leave the window it was the last of
+        StateHasChanged();
+    }
+
+    // The release keeps the size shown, as a layout change; back at the size it started from, nothing changes
+    private void CommitColumnSize(string columnName)
+    {
+        if (_sizePreview == null || _sizePreview.Column != columnName)
+            return;
+        if (!IsColumnSizingActive() || !GetColumnsToShow().Contains(columnName))
+        {
+            CancelColumnSize(columnName);
+            return;
+        }
+        SizePreview preview = _sizePreview;
+        _sizePreview = null;
+        if (GetColumn(Model.GetColumnIndex(columnName)).GetPreferredSize() == preview.Size)
+        {
+            ScrollToCol(preview.DeltaIdx);
+            StateHasChanged();
+            return;
+        }
+        SetPreferredSize(columnName, preview.Size);
+        EnsureColumnIsShown(columnName);
+    }
+
+    // Esc puts back the size and the columns in view the drag started from
+    private void CancelColumnSize(string columnName)
+    {
+        if (_sizePreview == null || _sizePreview.Column != columnName)
+            return;
+        int deltaIdx = _sizePreview.DeltaIdx;
+        _sizePreview = null;
+        ScrollToCol(deltaIdx);
+        StateHasChanged();
+    }
+
+    // A preview the script did not end, as when an edit starts or the column leaves mid-drag, goes at the next render
+    private void DropStaleSizePreview()
+    {
+        if (_sizePreview != null && (!IsColumnSizingActive() || !GetColumnsToShow().Contains(_sizePreview.Column)))
+            _sizePreview = null;
+    }
+
+    /// <summary>
+    /// The size that makes a column <paramref name="ratio"/> times as wide. The shown columns divide the width by their sizes, so
+    /// while the same columns stay in view the column takes that share of it from the others. With a horizontal resizer, when
+    /// columns would leave the window or come into it, the window fills up again to about the same units, so the size goes in
+    /// proportion instead, a unit keeping its width.
+    /// </summary>
+    /// <param name="size">The column's size as it is shown.</param>
+    /// <param name="shownSum">The sizes of the columns in view, the column's included.</param>
+    /// <param name="ratio">The width asked for over the width shown.</param>
+    /// <param name="windowUnits">The units the horizontal resizer shows, negative without one.</param>
+    /// <param name="allShown">Whether every column to show is in view, so that none can come in.</param>
+    internal static int SizeAfterDrag(int size, int shownSum, double ratio, int windowUnits, bool allShown)
+    {
+        double target = ratio * size;
+        if (shownSum > size)
+        {
+            double share = Math.Min(target / shownSum, 0.95);   // the others keep some room
+            double shared = share * (shownSum - size) / (1 - share);
+            bool sameColumns = windowUnits < 0 || shownSum - size + shared <= windowUnits && (shared >= size || allShown);
+            if (sameColumns)
+                target = shared;
+        }
+        return Math.Max(1, (int)Math.Round(target));
+    }
+
     // One step of the scroll a drag hovering an arrow asks for; whether another can follow
     private bool ScrollWhileDragging(int direction)
     {
@@ -99,7 +189,7 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
         if (!Stopped && Model.CanSearchOnSortedColumn() && Model.GetRowCount() > 0 &&   // stopped, the search timer reads nothing
             Model.IsSortable() && !Model.IsCurrentRowFrozen())
         {
-            var sortedColumn = Model.GetSortedColumn();
+            var sortedColumn = FirstSortedColumn();
             if (sortedColumn != null)
             {
                 int colIdx = Model.GetColumnIndex(sortedColumn);
@@ -108,6 +198,9 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
         }
         return false;
     }
+
+    // The incremental search searches the first key
+    private string? FirstSortedColumn() => Model.GetSortedColumns().FirstOrDefault()?.Name;
 
     private async ValueTask SearchOnCurrentSortedColumnAsync(KeyAction.KeyEvent evt)
     {
@@ -130,7 +223,7 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
         var current = Model.GetCurrentItem();
         if (current != null)
         {
-            string sortedColumn = Model.GetSortedColumn().RequireNotNull();
+            string sortedColumn = FirstSortedColumn().RequireNotNull();
             _searchText = Model.GetValue(current, Model.GetColumnIndex(sortedColumn))?.ToString() ?? "";
         }
         else
@@ -196,7 +289,7 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
     // Descending, the rows that start with the text come before the insertion point; an exact match is any of its equals
     private int FirstStartingWith(int idx, string txt)
     {
-        int colIdx = Model.GetColumnIndex(Model.GetSortedColumn().RequireNotNull());
+        int colIdx = Model.GetColumnIndex(FirstSortedColumn().RequireNotNull());
         while (idx > 0 && Model.GetValue(Model.GetItem(idx - 1), colIdx) is string prev && prev.StartsWith(txt, StringComparison.CurrentCultureIgnoreCase))
             idx--;
         return idx;

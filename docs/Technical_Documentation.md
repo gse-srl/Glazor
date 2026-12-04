@@ -31,7 +31,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 
 | Namespace | Contents |
 | --- | --- |
-| `Glazor.Grds` | Grid components — `Grigliaria`, `Treegliaria`, `MultiSelGrid`, `GridColumn`, resizers, layout, `Scroller`, `TouchScroller` and `ColumnDrag` |
+| `Glazor.Grds` | Grid components — `Grigliaria`, `Treegliaria`, `MultiSelGrid`, `GridColumn`, resizers, layout, `Scroller`, `TouchScroller`, `ColumnDrag` and `ColumnSizer` |
 | `Glazor.Grds.Mdls` | Models, selection models, list types |
 | `Glazor.EntityFrameworkCore` | `EFDataGridModel` and friends, in the package of the same name |
 | `Glazor.Grds.Filters` | Filter definitions and the filter dialog |
@@ -492,11 +492,18 @@ it.
 ```
 
 `ColumnDrag` is the grid's column drag, rendered by `Grigliaria` on a `Layoutable` grid with `ColumnDragEnabled`. It watches
-the header `HeaderRef` names: a cell with `data-glazor-col` and `data-glazor-col-idx` is dragged, by a mouse anywhere on it, by a
+the header `HeaderRef` names: a cell with `data-glazor-col` and `data-glazor-col-idx` is dragged, by a mouse anywhere on it but its `.glazor.col-sizer`, by a
 touch only on its `.glazor.icon.grip`. Left of the first such cell in
 view, over the fixed columns and the left arrow, a drag scrolls the columns left, and right of the last it scrolls them right; a
 drop there goes at that end of the columns in view. The drag itself stays in the browser; `OnDrop` reports the
 column and the place it goes before, and `OnScroll` takes one scroll step and says whether another can follow.
+
+`ColumnSizer` is the grid's column sizing, rendered as `ColumnDrag` is, with `ColumnResizeEnabled` for `ColumnDragEnabled`. It watches the same header: a
+`span.glazor.col-sizer` placed directly in a cell, its `data-glazor-sizer` the column's name, makes that cell's right border draggable. While it
+moves, `OnPreview` reports the cell's width at the press and the one the pointer asks for, within the table and from the
+cell's left edge at the press; the grid shows that as a size of its own, out of the layout. A call goes once the pointer has
+travelled a few pixels, one at a time. `OnCommit` keeps the size shown, and `OnCancel` puts back the one the drag started
+from.
 
 ## Localization
 
@@ -552,9 +559,11 @@ A dark theme ships in the package. Link it after `glazor.css` to turn every Glaz
 <link href="_content/Glazor/glazor-dark.css" rel="stylesheet" />
 ```
 
-One more light theme ships beside it, linked the same way in its place: `glazor-paper.css` has warm neutrals, ink blue
+Two more light themes ship beside it, linked the same way in its place. `glazor-paper.css` has warm neutrals, ink blue
 for the current row and the main buttons and small capitals in the header. It sets the properties below and adds a rule
 or two on the components' own `glazor` classes; the page's background stays yours (`#f7f3ea` suits it).
+`glazor-very-light.css` is white with near-white greys, a soft blue for the current row and the main buttons and amber
+for the accents; it sets the properties only, for a page with a white background.
 
 To follow the user's preference, or to theme a part of the page, copy its block under a media query or an ancestor's
 selector in your own stylesheet; a property set on an ancestor wins over the `:root` default for everything below it:
@@ -656,7 +665,7 @@ Smaller pieces a consuming project may reach for directly.
 | `FilterDefDlg`, `LayoutDefDlg<TGridItem>`, `RowViewDlg<TGridItem>` | `Glazor.Grds.Filters`, `Glazor.Grds` | The grid's filter, layout and row dialogs, which a grid subclass reaches through its protected `filterDefDlg`, `layoutDefDlg` and `rowViewDlg`, the last one only with `RowDialogEnabled`; a host opens them with `ShowFilterDialogAsync`, `ShowLayoutDialogAsync` and `ShowRowDialogAsync`. |
 | `DefaultCell`, `DefaultHCell`, `DefaultGHCell`, `DefaultRowHeading`, `DefaultEmptyRow`, `DefaultCellEditor`, `EditEdge` | `Glazor.Grds.Decs` | The components the grid draws its cells with, each taking as `Param` what the matching template receives: a template draws `<DefaultCell Param="context"/>` to fall back to the grid's own cell, and they are the reference for the attributes a template supplies. `DefaultCell` also takes `Class` and `Style`, added to the cell's own, `ChildContent`, drawn in place of the value, and `MouseClickCancelBubble`, which stops a click on the cell from reaching the elements around it and cancels its default action. `DefaultCellEditor` is the editor of a cell in the row being edited, and `EditEdge` the Tab stop on each edge of the column window. |
 | `IGrid<TGridItem>` | `Glazor.Grds` | What every grid has, over any `IGridModel`: `GetModel`, the page size and the vertical resizer, the header, row number, navigation and default buttons, the row and column popups, the header, group-header and empty-row templates with their parameter records, `OnModelChanged`, `OnTimeout`, the stable item and the `Spinner`. `AGrid` implements it, and `IDataGrid` extends it; like `IGrigliaria`, it may gain members in a later release. |
-| `IDataGrid<TGridItem>` | `Glazor.Grds` | `IGrid` with what a grid over an `IDataGridModel` adds: the cell cursor, `GotoLastKnown`, the touch scroller, the horizontal resizer, `Layoutable`, `ColumnDragEnabled` and `OnLayoutChanged`, the `FilterDefFactory` and `IsFiltered`. `ADataGrid` implements it, and `IGrigliaria` extends it; like `IGrigliaria`, it may gain members in a later release. |
+| `IDataGrid<TGridItem>` | `Glazor.Grds` | `IGrid` with what a grid over an `IDataGridModel` adds: the cell cursor, `GotoLastKnown`, the touch scroller, the horizontal resizer, `Layoutable`, `ColumnDragEnabled`, `ColumnResizeEnabled` and `OnLayoutChanged`, the `FilterDefFactory` and `IsFiltered`. `ADataGrid` implements it, and `IGrigliaria` extends it; like `IGrigliaria`, it may gain members in a later release. |
 | `IGrigliaria<TGridItem>` | `Glazor.Grds` | What `Grigliaria`, `MultiSelGrid` and `Treegliaria` share, so host code can take any of them: the columns shown and the current column, the filters (`GetFilter`, `HasFilter`, `SetFilter`, `GetFilters`, `SetFilters`), `ShowFilterDialogAsync`, `ShowLayoutDialogAsync` and `ShowRowDialogAsync`, `FocusAsync`, `RepaintAsync`, the row-heading and cell templates and `OnDblClick`. It has no memento methods: each grid has its own. A grid of your own implements it by deriving from one of the three, as the interface may gain members in a later release. |
 | `ILayoutable<TGridItem>` | `Glazor.Grds` | What the layout dialog needs from a grid: its columns, those shown and their sizes, and the current column. |
 | `IGetter<PT, TProp>`, `IExprGetter<PT, TProp>` | `Glazor.Grds.Props` | A column's getter, as `IColumnInfo.Property` and `GetProperty` hand it out: `GetterFunc` reads the value; `IExprGetter` adds `GetterExpr`, the expression an EF model filters and sorts in the database. |

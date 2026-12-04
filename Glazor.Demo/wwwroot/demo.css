@@ -37,6 +37,15 @@ body.paper a {
     color: #234a74;
 }
 
+/* the page under the Very light theme */
+body.very-light header.top {
+    border-color: #e4e7eb;
+}
+
+body.very-light a {
+    color: #2459a8;
+}
+
 header.top nav a {
     margin-right: 12px;
     color: inherit;

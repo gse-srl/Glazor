@@ -179,6 +179,10 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>, IHandleEv
     [Parameter]
     public bool ColumnDragEnabled { get; set; } = true;
 
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnResizeEnabled"/>
+    [Parameter]
+    public bool ColumnResizeEnabled { get; set; } = true;
+
     /// <inheritdoc cref="ADataGrid{TGridItem}.FilterDefFactory"/>
     [Parameter]
     public FilterDefFactory? FilterDefFactory { get; set; }
@@ -685,16 +689,6 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>, IHandleEv
             return _wrapped.GetRowCount();
         }
 
-        public string? GetSortedColumn()
-        {
-            return _dataModel?.GetSortedColumn();
-        }
-
-        public SortType GetSortType()
-        {
-            return _dataModel == null ? SortType.None : _dataModel.GetSortType();
-        }
-
         public object? GetValue(MPT item, int columnIndex)
         {
             if (columnIndex == 0)
@@ -746,11 +740,22 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>, IHandleEv
             _wrapped.SetCurrentRow(rowIndex);
         }
 
-        public void SetSortedColumn(string? columnName, bool ascending)
+        public IReadOnlyList<SortedColumn> GetSortedColumns()
         {
-            if (_dataModel == null && columnName == null)
+            return _dataModel?.GetSortedColumns() ?? [];
+        }
+
+        public void SetSortedColumns(IEnumerable<SortedColumn> columns)
+        {
+            List<SortedColumn> keys = [.. columns];
+            if (_dataModel == null && keys.Count == 0)
                 return;
-            _dataModel.RequireNotNull().SetSortedColumn(columnName, ascending);
+            _dataModel.RequireNotNull().SetSortedColumns(keys);
+        }
+
+        public bool IsMultiSortable()
+        {
+            return _dataModel != null && _dataModel.IsMultiSortable();
         }
 
         public void SwapRows(int row1, int row2)

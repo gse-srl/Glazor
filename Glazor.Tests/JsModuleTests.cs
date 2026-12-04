@@ -528,8 +528,47 @@ public class JsModuleTests
             Assert.That(Calls("secondPointer"), Is.Empty, "a second finger ends the press");
             Assert.That(Calls("menu"), Is.Empty, "a press in the column menu");
             Assert.That(Flag("menu", "swallowed"), Is.False, "the menu item still gets its click");
+            Assert.That(Calls("sizer"), Is.Empty, "a press on the border sizes, it does not move");
             foreach (JsonProperty gesture in result.EnumerateObject())
                 Assert.That(gesture.Value.GetProperty("clean").GetBoolean(), Is.True, $"{gesture.Name}: the marker and the classes are gone");
+        });
+    }
+
+    /// <summary>
+    /// A border dragged sends the cell's width and the one the pointer asks for, kept within the table and never below a few
+    /// pixels: once the pointer has travelled a few pixels, one call at a time, the latest position going when it returns. The
+    /// release commits after the call in flight; Esc, a second finger or turning it off cancel. A click or a press off the
+    /// handle sends nothing.
+    /// </summary>
+    [Test]
+    public void ColumnSizerSendsWhileDraggingTest()
+    {
+        JsonElement result = RunProbe("ColumnSizerDrag.mjs", Path.Combine("Grds", "ColumnSizer.razor.js"));
+        string[] Calls(string gesture) => result.GetProperty(gesture).GetProperty("calls").EnumerateArray().Select(c => c.GetString()!).ToArray();
+        bool Flag(string gesture, string name) => result.GetProperty(gesture).GetProperty(name).GetBoolean();
+        int Number(string gesture, string name) => result.GetProperty(gesture).GetProperty(name).GetInt32();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Calls("click"), Is.Empty, "a click");
+            Assert.That(Flag("click", "swallowed"), Is.False);
+            Assert.That(Calls("small"), Is.EqualTo(new[] { "CommitAsync A" }), "less than a step: no preview");
+            Assert.That(Calls("drag"), Is.EqualTo(new[] { "PreviewAsync A 100 160", "PreviewAsync A 100 180", "CommitAsync A" }),
+                "the latest position after the call in flight; a move of less than a step sends nothing");
+            Assert.That(Number("drag", "whileInFlight"), Is.EqualTo(1), "one call at a time");
+            Assert.That(Flag("drag", "sizing"), Is.True);
+            Assert.That(Flag("drag", "swallowed"), Is.True, "the click after a release does not sort");
+            Assert.That(Number("releaseInFlight", "beforeAnswer"), Is.EqualTo(1), "the release waits for the call in flight");
+            Assert.That(Calls("releaseInFlight"), Is.EqualTo(new[] { "PreviewAsync A 100 160", "CommitAsync A" }), "and keeps what it showed");
+            Assert.That(Calls("narrowest"), Is.EqualTo(new[] { "PreviewAsync A 100 8", "CommitAsync A" }));
+            Assert.That(Calls("widest"), Is.EqualTo(new[] { "PreviewAsync A 100 400", "CommitAsync A" }), "up to the table's right edge");
+            Assert.That(Calls("escape"), Is.EqualTo(new[] { "PreviewAsync A 100 160", "CancelAsync A" }));
+            Assert.That(Flag("escape", "stopped") && Flag("escape", "prevented"), Is.True, "and a dialog around the grid does not see it");
+            Assert.That(Calls("secondPointer"), Is.EqualTo(new[] { "PreviewAsync A 100 160", "CancelAsync A" }), "a second finger");
+            Assert.That(Calls("turnedOff"), Is.EqualTo(new[] { "PreviewAsync A 100 160", "CancelAsync A" }), "turned off mid-drag");
+            Assert.That(Calls("label"), Is.Empty, "a press off the handle");
+            Assert.That(Flag("label", "swallowed"), Is.False);
+            foreach (JsonProperty gesture in result.EnumerateObject())
+                Assert.That(gesture.Value.GetProperty("clean").GetBoolean(), Is.True, $"{gesture.Name}: the class is gone, no call left in flight");
         });
     }
 }

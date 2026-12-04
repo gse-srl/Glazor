@@ -5,9 +5,9 @@ using Glazor.Grds.Mdls;
 namespace Glazor.Tests;
 
 /// <summary>
-/// Under ShowColumnGroups, adjacent columns without a group sit under one empty cell of the group row, as under a group with no
-/// label, fixed and not alike, and every column's header is in the second row: that row is never empty, so the header keeps its
-/// height whatever columns a horizontal resizer shows. The cell has the fixed columns' colour only above fixed columns alone.
+/// Under ShowColumnGroups, adjacent columns without a group sit under one cell of the group row, fixed and not alike, and every
+/// column's header is in the second row: that row is never empty, so the header keeps its height whatever columns a horizontal
+/// resizer shows. Above fixed columns alone the cell is the same.
 /// </summary>
 public class ColumnGroupsHeaderTests
 {
@@ -29,7 +29,7 @@ public class ColumnGroupsHeaderTests
     // The group row's cells but the tool ones, as "kind:colspan"; the column headers of the second row
     private static List<string> GroupRow(IRenderedComponent<Grigliaria<Product>> cut) =>
         cut.FindAll("thead tr:first-child > *").Where(c => !c.ClassList.Contains("tool"))
-            .Select(c => (c.TagName == "TD" ? (c.ClassList.Contains("fixed") ? "none-fixed" : "none") : c.TextContent.Trim()) + ":" + (c.GetAttribute("colspan") ?? "1"))
+            .Select(c => (c.TagName == "TD" ? "none" : c.TextContent.Trim()) + ":" + (c.GetAttribute("colspan") ?? "1"))
             .ToList();
 
     private static int HeaderRowCells(IRenderedComponent<Grigliaria<Product>> cut) =>
@@ -44,7 +44,7 @@ public class ColumnGroupsHeaderTests
         Assert.Multiple(() =>
         {
             Assert.That(GroupRow(cut), Is.EqualTo(new[] { "none:3", "G:2", "none:1" }),
-                "the fixed Code, A and B together, not in the fixed colour, the group, C after it");
+                "the fixed Code, A and B together, the group, C after it");
             Assert.That(HeaderRowCells(cut), Is.EqualTo(6), "every column in the second row");
             Assert.That(cut.FindAll("thead th[rowspan='2']").Where(th => !th.ClassList.Contains("tool")), Is.Empty);
         });
@@ -65,15 +65,19 @@ public class ColumnGroupsHeaderTests
         });
     }
 
-    /// <summary>Above fixed columns alone the empty cell has their colour.</summary>
+    /// <summary>Above fixed columns alone the cell is the one other columns with no group have, not one of the fixed colour.</summary>
     [Test]
-    public void FixedColumnsAloneKeepTheirColourTest()
+    public void FixedColumnsAloneTakeTheSameCellTest()
     {
         using BunitContext ctx = NewContext();
         var model = ModelOf(withA: false);
         model.RemoveColumn("B");
         var cut = ctx.Render<Grigliaria<Product>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner())
             .Add(g => g.ShowColumnGroups, true));
-        Assert.That(GroupRow(cut), Is.EqualTo(new[] { "none-fixed:1", "G:2", "none:1" }), "Code, then the group straight after it");
+        Assert.Multiple(() =>
+        {
+            Assert.That(GroupRow(cut), Is.EqualTo(new[] { "none:1", "G:2", "none:1" }), "Code, then the group straight after it");
+            Assert.That(cut.FindAll("thead td.no-group.fixed"), Is.Empty);
+        });
     }
 }

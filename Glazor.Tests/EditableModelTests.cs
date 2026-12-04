@@ -459,7 +459,7 @@ public class EditableModelTests
         {
             Assert.That(() => model.RemoveColumn("Name"), Throws.InvalidOperationException, "sorted");
             Assert.That(() => model.RemoveColumn("Price"), Throws.InvalidOperationException, "filtered");
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Name"));
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"));
             Assert.That(model.GetFilters().Keys, Is.EquivalentTo(new[] { "Price" }));
             Assert.That(Enumerable.Range(0, model.GetRowCount()).Select(i => model.GetItem(i).Name), Is.EqualTo(new[] { "c", "new", "b" }));
         });

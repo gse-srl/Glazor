@@ -77,7 +77,7 @@
                     <td valign="top">
                         <MultiSelGrid @ref="rightGridRef" TGridItem="ColumnInfo" Model="_rightModel" SelectionModel="_rightSelectionModel" 
                             ShowRowNumber="false" ShowDefaultButtons="false" AriaLabel="@Texts.Get(TextKeys.VisibleColumns)"
-                            HeaderHeight="50" OnSelectionChanged="StateHasChanged" OnRowShift="OnRowShiftAsync">
+                            HeaderHeight="50" OnSelectionChanged="StateHasChanged" OnRowShift="OnRowShiftAsync" OnModelChanged="OnRightModelChanged">
                             <ChildContent>
                                 <EnrichGridColumn TGridItem="ColumnInfo" VT="string" Name="@nameof(ColumnInfo.ColumnLabel)">
                                     <DisplayTemplate>
@@ -88,6 +88,27 @@
                         </MultiSelGrid>
                     </td>
                 </tr>
+                if (_layoutable?.ColumnResizeEnabled == true)
+                {
+                    ColumnInfo? sized = _rightModel?.GetCurrentItem();
+                    <tr>
+                        <td></td>
+                        <td></td>
+                        <td>
+                            <div class="size">
+                                <label for="@_sizeId">@Texts.Get(TextKeys.PreferredSize)</label>
+                                <span>
+                                    <input id="@_sizeId" type="number" min="1" step="1" disabled="@(sized == null)" @bind:get="sized?.PreferredSize"
+                                        @bind:set="@((int? size) => SetSize(sized, size))"/>
+                                    @* Enter sets the size here, before the content's Enter runs OK *@
+                                    <KeyAction Key="Enter" CommitFocused="true" OnKey="@(evt => { })"/>
+                                </span>
+                                <button type="button" class="defaultSize" disabled="@(sized == null || sized.PreferredSize == OwnSize(sized))"
+                                    @onclick="@(() => ResetSize(sized!))">@Texts.Get(TextKeys.DefaultSize)</button>
+                            </div>
+                        </td>
+                    </tr>
+                }
             }
         </table>
         <span style="height:10px;"></span>

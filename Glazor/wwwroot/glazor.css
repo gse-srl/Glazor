@@ -113,6 +113,32 @@
     width: 14px;
     height: 10px;
 }
+/* a column's place among the sort keys, beside its arrow when there are more than one. Raised by an offset, as
+   vertical-align: super would make the header taller; an inline-block, which the sort link's underline does not reach */
+.glazor.sort-rank {
+    display: inline-block;
+    position: relative;
+    top: -0.4em;
+    line-height: 1;
+    color: var(--glazor-icon-accent);
+    font-size: 0.8em;
+}
+/* Shift+click adds a sort key: it must not extend a text selection */
+table.glazor.grigliaria th a.glazor.sort {
+    user-select: none;
+}
+/* read by a screen reader, not shown */
+.glazor.visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
+}
 .glazor.icon.filter {
     --icon: var(--glazor-icon-filter);
     width: 11px;
@@ -190,6 +216,34 @@ table.glazor.grigliaria thead.glazor-col-dragging {
 }
 table.glazor.grigliaria th.glazor-col-dragged {
     opacity: .5;
+}
+/* a column sized by its header's right border, following the pointer */
+table.glazor.grigliaria th:has(> .glazor.col-sizer) {
+    position: relative;
+}
+table.glazor.grigliaria th > .glazor.col-sizer {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 5px;
+    height: 100%;
+    cursor: col-resize;
+    touch-action: none;
+}
+@media (any-pointer: coarse) {
+    table.glazor.grigliaria th:has(> .glazor.col-sizer) {
+        padding-right: 12px;
+    }
+    table.glazor.grigliaria th > .glazor.col-sizer {
+        width: 12px;
+    }
+}
+table.glazor.grigliaria th > .glazor.col-sizer.disabled {
+    cursor: default;
+}
+table.glazor.grigliaria thead.glazor-col-sizing {
+    cursor: col-resize;
+    user-select: none;
 }
 .glazor.col-drop-marker {
     position: fixed;
@@ -306,10 +360,21 @@ dialog.glazor.rowViewDlg .title {
     font-size: 1.1rem;
     font-weight: 600;
 }
+dialog.glazor.layoutDefDlg .size {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 6px;
+    margin-top: 6px;
+}
+dialog.glazor.layoutDefDlg .size input {
+    width: 5em;
+}
 dialog.glazor.filterDefDlg .content > div > table td {
     padding: 3px 6px;
 }
 dialog.glazor.filterDefDlg input:not([type=checkbox]):not([type=radio]),
+dialog.glazor.layoutDefDlg .size input,
 dialog.glazor.searchPopup input {
     padding: 3px 6px;
     border: 1px solid var(--glazor-popup-border);
@@ -320,6 +385,7 @@ dialog.glazor.searchPopup input {
 dialog.glazor.filterDefDlg .buttons button,
 dialog.glazor.layoutDefDlg .buttons button,
 dialog.glazor.layoutDefDlg button.move,
+dialog.glazor.layoutDefDlg .size button,
 dialog.glazor.rowViewDlg .buttons button {
     padding: 5px 14px;
     border: 1px solid var(--glazor-popup-border);

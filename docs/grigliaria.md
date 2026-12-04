@@ -63,7 +63,7 @@ navigation buttons and the row counter. The layout button is the header's top-le
 | `AriaLabel` | `string?` | `null` | The accessible name of the grid's table (`aria-label`); a page with more than one grid names each. |
 | `PageSize` | `int` | `5` | Rows rendered per page. Normally driven by `VertResizer` instead of set directly. |
 | `ShowHeader` | `bool` | `true` | Render the column header row. |
-| `ShowColumnGroups` | `bool` | `false` | Render the group header row above the headers. Adjacent columns without a group sit under one empty cell of that row, as under a group with no label, fixed or not, in the fixed columns' colour only above fixed columns alone; every column's header is in the row below, so the header keeps its height whatever columns are in view. See [`GroupId`](#columns). |
+| `ShowColumnGroups` | `bool` | `false` | Render the group header row above the headers. Adjacent columns without a group sit under one cell of that row, hatched and with no border so that it reads apart from a group with no label, alike above fixed columns and the others; every column's header is in the row below, so the header keeps its height whatever columns are in view. See [`GroupId`](#columns). |
 | `ShowRowNumber` | `bool` | `true` | Show the `current/total` counter in the footer. |
 | `ShowNavigationButtons` | `bool` | `false` | Show the six navigation buttons in the footer: first row, previous page, previous row, next row, next page, last row. Rendered only with `ShowDefaultButtons`. |
 | `ShowDefaultButtons` | `bool` | `true` | Show the built-in footer controls: with an `EditMode` the edit, insert and remove buttons, the search button, the horizontal scroller, with `RowDialogEnabled` the row dialog button, with `ReloadEnabled` the reload button and, with `ShowNavigationButtons`, the navigation buttons. |
@@ -83,9 +83,10 @@ navigation buttons and the row counter. The layout button is the header's top-le
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Layoutable` | `bool` | `false` | Enables the layout dialog: show, hide and reorder columns. The dialog lists each column's preferred size but does not change it. Turning it on creates the layout state that `CreateMemento` captures. Without it, a restored memento's layout is ignored, and stays ignored if the grid becomes layoutable later, and `SetLayout` with a layout throws. While the dialog is open only it changes the grid: leave `Layoutable`, the columns and the model alone until it closes. A column it moves, with its arrows or from the hidden list, is scrolled into the grid's window and, with the cell cursor, becomes the current column. Its Cancel, and Esc, put back the layout it started from, with what a restore set aside for columns not registered, and leave the current column where the moves took it. |
-| `ColumnDragEnabled` | `bool` | `true` | On a `Layoutable` grid, drag a header to move its column: a marker shows where it goes, the drop is a layout change, as a move in the layout dialog is, and dragging past the columns in view, onto the scroll arrows or left over the fixed columns, scrolls them, so a column can go anywhere. A drop there puts the column at that end of the ones in view. Fixed columns neither move nor take a column before them; off during a pending edit or insert. A move of a few pixels starts the drag, so a click still sorts; `Esc` cancels it. A header that can move shows a grip at its left: with a mouse when the pointer is over it, and the whole header drags; on a touch screen always, and only the grip drags, so a pan can start on the rest of the header. `false` turns it off. |
-| `ColumnsPopupEnabled` | `bool` | `true` | Right-click a header for the per-column menu: shift left or right (non-fixed columns, on a `Layoutable` grid), sort ascending or descending, filter, clear filter. |
+| `Layoutable` | `bool` | `false` | Enables the layout dialog: show, hide, reorder and size columns. The dialog lists each column's preferred size, and with `ColumnResizeEnabled` its size field sets the one of the shown list's current column: a whole number of at least 1, anything else is put back; Default size puts back the column's own. Turning it on creates the layout state that `CreateMemento` captures. Without it, a restored memento's layout is ignored, and stays ignored if the grid becomes layoutable later, and `SetLayout` with a layout throws. While the dialog is open only it changes the grid: leave `Layoutable`, the columns and the model alone until it closes. A column it moves, with its arrows or from the hidden list, is scrolled into the grid's window and, with the cell cursor, becomes the current column. Its Cancel, and Esc, put back the layout it started from, with what a restore set aside for columns not registered, and leave the current column where the moves took it. |
+| `ColumnDragEnabled` | `bool` | `true` | On a `Layoutable` grid, drag a header to move its column: a marker shows where it goes, the drop is a layout change, as a move in the layout dialog is, and dragging past the columns in view, onto the scroll arrows or left over the fixed columns, scrolls them, so a column can go anywhere. A drop there puts the column at that end of the ones in view. Fixed columns neither move nor take a column before them; off during a pending edit or insert. A move of a few pixels starts the drag, so a click still sorts; `Esc` cancels it. A header that can move shows a grip at its left: with a mouse when the pointer is over it, and the whole header drags but its right border, which sizes the column; on a touch screen always, and only the grip drags, so a pan can start on the rest of the header. `false` turns it off. |
+| `ColumnResizeEnabled` | `bool` | `true` | On a `Layoutable` grid, drag a header's right border to size its column: any column with a size of at least 1, fixed ones included, but not the selection and expansion columns. The column follows the pointer as it moves, re-rendered at the size that gives it that width, and the release keeps that size, a layout change; until then nothing reaches the layout, the memento or `OnLayoutChanged`. While the same columns stay in view the column takes that share of the width from the others. With a `HorzResizer`, when columns would leave the window or come into it, the size goes in proportion to the width instead: the window fills up again to about the same units, so the column stays near the pointer, kept in view. The column menu's Default size puts back the column's own. Off during a pending edit or insert; `Esc` cancels a drag, putting back the size and the columns in view. `false` turns it off, with the column menu's Default size and the layout dialog's size field; `SetPreferredSize` still sizes from code. |
+| `ColumnsPopupEnabled` | `bool` | `true` | Right-click a header for the per-column menu: shift left or right (non-fixed columns, on a `Layoutable` grid), Default size (columns sized by the layout, on a `Layoutable` grid with `ColumnResizeEnabled`), sort ascending or descending, then sort ascending or descending and remove from sort (on a model that sorts by several columns), no sort, filter, clear filter. |
 | `FilterDefFactory` | `FilterDefFactory?` | `null` | Overrides which filter editor is chosen per column type, for this grid. Defaults to `FilterDefFactory.Default`, the one the persisted mementos are also read with; a subclass meant for every grid is set there once, at startup. Set the parameter once too: a factory changed later leaves the filters of the kinds the old one gave, which the dialog no longer opens on. |
 
 ### Interaction
@@ -154,8 +155,8 @@ unless set on it, to the grid inside, so the touch scroller is turned on per com
 | --- | --- | --- | --- |
 | `CellTemplate` | `RenderFragment<IGrigliaria<TGridItem>.CellTemplateParam>?` | `(Grid, Model, RowIdx, ColIdx, Column)` | Replace how *every* data cell is drawn. For one column, prefer `GridColumn.DisplayTemplate`. |
 | `RowHeadingTemplate` | `RenderFragment<IGrigliaria<TGridItem>.RowHeadingTemplateParam>?` | `(Grid, Model, RowIdx)` | Replace the leading cell that shows row state (current, editing, …). |
-| `HCellTemplate` | `RenderFragment<IGrid<TGridItem>.HCellTemplateParam>?` | `(Grid, Model, ColIdx, Column, ColSpan, RowSpan, ToShow)` | Replace header cells. A cell of yours moves with a drag when its `th` carries `data-glazor-col`, the column's name, and `data-glazor-col-idx`, `context.ToShow.Idx`, as the default cell does for every column that is not fixed; on a touch screen only from a `<span class="glazor icon grip"></span>` placed directly in the `th`, as the default cell has. |
-| `GHCellTemplate` | `RenderFragment<IGrid<TGridItem>.GHCellTemplateParam>?` | `(Grid, Model, GroupId, ColSpan, RowSpan, ColIdxs)` | Replace group header cells; the empty cell above columns without a group stays the grid's. |
+| `HCellTemplate` | `RenderFragment<IGrid<TGridItem>.HCellTemplateParam>?` | `(Grid, Model, ColIdx, Column, ColSpan, RowSpan, ToShow)` | Replace header cells. A cell of yours moves with a drag when its `th` carries `data-glazor-col`, the column's name, and `data-glazor-col-idx`, `context.ToShow.Idx`, as the default cell does for every column that is not fixed; on a touch screen only from a `<span class="glazor icon grip"></span>` placed directly in the `th`, as the default cell has. Its right border sizes the column when it holds a `<span class="glazor col-sizer"></span>` directly in the `th`, its `data-glazor-sizer` the column's name, as the default cell does for every column with a size of at least 1. |
+| `GHCellTemplate` | `RenderFragment<IGrid<TGridItem>.GHCellTemplateParam>?` | `(Grid, Model, GroupId, ColSpan, RowSpan, ColIdxs)` | Replace group header cells; the hatched cell above columns without a group stays the grid's. |
 | `EmptyRowCellTemplate` | `RenderFragment<IGrid<TGridItem>.EmptyRowTemplateParam>?` | `(Grid, Model, RowIdx)` | Replace the heading cell of each filler row drawn below the last row: one `<td>`, the grid draws the rest of the row. |
 
 On `MultiSelGrid` and `Treegliaria` the contexts carry the inner grid's own model and column indexes, which count the
@@ -205,7 +206,7 @@ projection over a collection, a value assembled from several fields:
 | `Label` | `string` | — | **Required.** Header text. |
 | `Name` | `string` | the first `Label` | Stable identity used by the layout, filters, sort and mementos. Without it the column is named after its first `Label`, and a later label changes only the header; passed, it must have a value, as a null or empty `Name` throws at the first render. **Set it explicitly if the label can differ from one session to another** (localization, dynamic headers) — otherwise a saved memento stops matching: `RestoreMemento` drops the unknown column from the layout, and sets its filter and its sort aside with a warning, to apply them only if a column of that name registers later, while `SetLayout` and `SetColumnsToShow` treat an unknown name as an error. Set it too on columns written with `@foreach` without `@key`. Names must be unique within a grid: two columns with one name, or with one label and no `Name`, collapse into one. |
 | `PreferredSize` | `int` | by type | Width in display units. Defaults from `VT`: `string` 20, `DateTime` and `DateTimeOffset` 12, numeric 8, `enum` 10, `bool` 6, otherwise 10. 0 keeps the column out of the default set and out of the layout dialog; a layout or `SetColumnsToShow` naming it still shows it, with no width of its own, and the dialog leaves it where it is. |
-| `Sortable` | `bool` | `true` | Allow sorting by this column. Its values must be comparable: a type that implements `IComparable<T>` or `IComparable`, nullable or not, or `object`, unless the model supplies a comparer through `GetComparerForColumn`. A sortable column of another type, a record, a class or a collection, throws `InvalidOperationException` at the first render, even when the database sorts it: set `Sortable="false"` on it. |
+| `Sortable` | `bool` | `true` | Allow sorting by this column. Its values must be comparable: a type that implements `IComparable<T>` or `IComparable`, nullable or not, or `object`, unless the model supplies a comparer through `GetComparerForColumn`. A sortable column of another type, a record, a class or a collection, throws `InvalidOperationException` at the first render, even when the database sorts it: set `Sortable="false"` on it. A click on its header sorts by it alone, and a Shift+click adds it as a further key: see § Sorting by several columns. |
 | `Filterable` | `bool` | `true` | Allow filtering on this column. |
 | `FilterDef` | `AFilterDef<VT>?` | `null` | Supply a specific filter editor instead of letting the factory choose. Without `VT`, the column's type follows `Property` and `FilterDef` together: `NumberDef<int>` on an `int` property makes the column `int?`, `BoolDef` on a `bool` makes it `bool?`, and `EnumDef` makes it an `Enum` column. A column whose type is given, by `VT` or by a `Column<T, int>` in code, takes only a definition of that type: a built-in one only when the type is nullable, and `EnumDef` only on `Enum`; for the others, return it from an override of `FilterDefFactory.CreateDefinition`, which must give a definition that takes the column's values, or the column throws when it registers. See [Filtering](#filtering). |
 | `Fixed` | `bool` | `false` | Pin to the left; excluded from horizontal scrolling and reordering. |
@@ -746,14 +747,14 @@ any model backed by a list — they are applied in memory.
 
 ## Layout persistence
 
-With `Layoutable="true"` the user can hide and reorder columns, and host code can set widths with `SetPreferredSize`. `CreateMemento()` captures that
+With `Layoutable="true"` the user can hide, reorder and size columns, and host code can set widths with `SetPreferredSize`. `CreateMemento()` captures that
 layout **together with** the active filters and sort order; `RestoreMemento()` puts it back.
 
 ```csharp
 public record Memento(
     GridLayout? Layout,
     IReadOnlyDictionary<string, AFilterDef> FiltersDefs,
-    IReadOnlyList<SortedColumn> SorterColumns);
+    IReadOnlyList<SortedColumn> SorterColumns);   // the first decides, each next one breaks the ties left
 ```
 
 `Memento` is a serializable record, so you can round-trip it through JSON (`System.Text.Json`), session state or a
@@ -897,7 +898,7 @@ Details that matter:
   shown, `OnLayoutChanged` is raised, so a host that saves on it saves what the grid now shows.
 - **A restore can come before the columns.** A restore made before the markup columns register, from a subclass's
   `OnParametersSet` for instance, applies their filters and sort once they do, or at the first render after an edit that
-  is pending then: a filter where none is set on its column since, the sort when no sort is set then. A reset afterwards goes back to how the grid started, not to the
+  is pending then: a filter where none is set on its column since, a sort key in its saved place when the sort is still the one the restore applied. A reset afterwards goes back to how the grid started, not to the
   restored state.
 - **A memento holds what the grid has.** `CreateMemento` saves the registered columns only. A column that is not
   registered when the state is saved, a markup column whose `@if` is off, takes what the restore set aside for it if it
@@ -906,7 +907,7 @@ Details that matter:
   longer matches the filter, a restored filter of a class its column's definition neither is nor derives from, such as a
   `NumberDef` or a text filter on a column whose definition is now another kind with its own editor, a restored filter that
   takes injected parameters of a class its column's definition does not take, a filter the host set in code included, and
-  a restored sort on a column whose values can no longer be compared are
+  a restored sort key on a column whose values can no longer be compared are
   dropped with a warning. A filter the host sets in code on a column the user cannot filter is dropped too, by a reset as
   well, since the user could not clear it: the host applies it again. A sort set in code on a column the user cannot sort
   comes back when the column's declared type can be compared, `IComparable<T>`, `IComparable` or `object`; the restore does
@@ -1067,8 +1068,11 @@ Available when the grid has focus. Call `await grid.FocusAsync()` to give it foc
 | Mouse wheel | Scroll rows |
 | `Ctrl` + wheel | Previous / next cell — requires `CellCursorEnabled`, like `←` / `→`; without it the page zooms as usual |
 | Two-finger drag | Scroll, when `TouchScrollerEnabled` |
+| Click a header | Sort by its column alone: ascending, then descending, then unsorted when it is already the only key |
+| `Shift` + click a header | Add its column as a further sort key, then turn it descending, then take it out — on a model that sorts by several columns |
 | Right-click header | Column menu, when `ColumnsPopupEnabled` |
 | Drag a header | Move its column, on a `Layoutable` grid with `ColumnDragEnabled`; over the scroll arrows, or left over the fixed columns, scroll the columns; `Esc` cancels. On a touch screen drag the grip at the header's left |
+| Drag a header's right border | Size its column, on a `Layoutable` grid with `ColumnResizeEnabled`; `Esc` cancels |
 | `F2`, double-click | Edit the current row — with an `EditMode` |
 | `Ctrl` + `Insert` | Insert a row made by `NewItem` — with an `EditMode` |
 | `Ctrl` + `Delete` | Remove the current row through `OnRemove` — with an `EditMode` |
@@ -1078,6 +1082,21 @@ Available when the grid has focus. Call `await grid.FocusAsync()` to give it foc
 While a row is being edited, the arrows, `Ctrl` + `←` / `→`, `Home`, `End` and the page keys are left to the editor that has
 focus, and the wheel to the page. A post or a cancel made from a component that
 does not hold the grid does not re-render it: call the grid's `RepaintAsync`, or its keys stay off until it renders.
+
+## Sorting by several columns
+
+A click on a header sorts by its column alone. A `Shift` + click adds the column as a further key, ascending, after
+those there are; on a key it turns it descending, then takes it out. The first key decides the order, and each next one
+orders the rows the ones before leave equal. With more than one key each sorted header shows its place beside its arrow.
+On a touch screen, or from the keyboard, the column menu does the same: Then sort ascending or descending adds the column,
+or changes its direction, and Remove from sort takes it out.
+
+In code, `SetSortedColumns` and `GetSortedColumns` on the model take and give the keys in order; give each one's
+direction, since `SortedColumn`'s `Asc` defaults to `false`, descending. `SetSortedColumn` sorts by one column,
+through `SetSortedColumns`. The built-in models sort by several columns; a model of the host's own implements
+`GetSortedColumns` and `SetSortedColumns`, and sorts by one unless it says otherwise with `IsMultiSortable`, and then the header has no `Shift` + click and the menu
+no Then sort. The memento saves every key; a restore over a model that sorts by one takes the first. The incremental search
+searches the first key.
 
 **Incremental search** only engages when the current sort column holds strings and the model reports
 `CanSearchOnSortedColumn()`. Typing opens a small search popup and moves the current row as you type to the first row
@@ -1095,7 +1114,8 @@ The grid is a plain `<table>`, as QuickGrid is, with the attributes assistive te
 
 - Every column header cell has `scope="col"` and a group header `scope="colgroup"`; a sortable one has `aria-sort`
   (`ascending`, `descending` or `none`), and the sort arrow is hidden from assistive technology since the attribute says
-  the same.
+  the same. Under a sort by several columns `aria-sort` marks the first key only, as ARIA asks; a later key carries its
+  place in text a screen reader reads, "Sort key 2, descending", and its visible number is hidden from it.
 - The table has `aria-rowcount` (the rows plus the header rows, or `-1` while a paged model has not reached the end) and
   every data row `aria-rowindex`, so a screen reader knows where the page sits in the whole table; the rows that only fill
   the page are hidden from it; the current row has `aria-current="true"`.

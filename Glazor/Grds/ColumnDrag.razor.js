@@ -1,5 +1,5 @@
 ﻿/*
- * Drags a grid's column by its header cell: with a mouse anywhere on it, with a touch only by its grip, so that a pan can
+ * Drags a grid's column by its header cell: with a mouse anywhere on it but the border that sizes it, with a touch only by its grip, so that a pan can
  * start on the rest of the header. A cell with data-glazor-col (the column's name) and data-glazor-col-idx (its
  * place among the columns to show) can be dragged and dropped on. Left of the first such cell in view, over the fixed columns
  * and the left arrow, a drag scrolls the columns left; right of the last, over the right arrow, it scrolls them right; a drop
@@ -65,6 +65,8 @@ function ColumnDrag(head) {
             return;
         var th = evt.target instanceof Element ? evt.target.closest("th[data-glazor-col]") : null;
         if (!th || !head.contains(th) || evt.target.closest("input, select, textarea"))
+            return;
+        if (evt.target.closest(".glazor.col-sizer"))   // the border sizes the column
             return;
         var dialog = evt.target.closest("dialog");   // the column menu is rendered inside the cell
         if (dialog && th.contains(dialog))

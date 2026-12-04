@@ -25,6 +25,7 @@ public partial class LayoutDefDlg<TGridItem>
 
     private string? title;
     private readonly string _titleId = "t" + Guid.NewGuid().ToString("N");   // aria-labelledby, unique per dialog on the page
+    private readonly string _sizeId = "s" + Guid.NewGuid().ToString("N");
 
     private ElementReference okButton;
     private DialogBox jsDialog = null!;
@@ -257,6 +258,30 @@ public partial class LayoutDefDlg<TGridItem>
         ShowCurrentColumn();
         StateHasChanged();
     }
+
+    // The size field shows the current row of the shown list
+    private void OnRightModelChanged(GridModelChangeType changeType)
+    {
+        if (changeType == GridModelChangeType.Other)
+            StateHasChanged();
+    }
+
+    // Anything but a whole number of at least 1 is put back: 0 and below have meanings of their own
+    private void SetSize(ColumnInfo? ci, int? size)
+    {
+        if (ci == null || size is not >= 1)
+            return;
+        _layoutable!.SetPreferredSize(ci.ColumnName, size);
+        ci.PreferredSize = (int)size;
+    }
+
+    private void ResetSize(ColumnInfo ci)
+    {
+        _layoutable!.SetPreferredSize(ci.ColumnName, null);
+        ci.PreferredSize = OwnSize(ci);
+    }
+
+    private int OwnSize(ColumnInfo ci) => _model!.GetColumn(_model.GetColumnIndex(ci.ColumnName)).GetPreferredSize();
 
     internal sealed record ColumnInfo(string ColumnName, string ColumnLabel, bool Fixed)
     {

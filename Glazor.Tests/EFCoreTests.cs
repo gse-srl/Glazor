@@ -1134,7 +1134,7 @@ public class EFCoreTests : IDisposable
             Assert.That(() => model.ForceReload(true), Throws.InvalidOperationException);
             Assert.That(async () => await model.ReloadItemAsync(2), Throws.InvalidOperationException);
             Assert.That(() => model.RemoveColumn("NomeInMem"), Throws.InvalidOperationException, "removing the sorted column");
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("NomeInMem"), "the sort stays");
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("NomeInMem"), "the sort stays");
         });
         await model.CancelAsync();
         Assert.That(() => model.ForceReload(true), Throws.Nothing, "thawed");
@@ -1330,7 +1330,7 @@ public class EFCoreTests : IDisposable
         model.ApplyFilters([new KeyValuePair<string, AFilterDef>("Titolare", new DefaultDef() { IncludeNull = false })]);
         Assert.That(model.GetRowCount(), Is.EqualTo(2));
         Assert.That(model.RemoveColumn("Titolare"), Is.Not.Null);
-        Assert.That(model.GetSortedColumn(), Is.Null);
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
         Assert.That(model.GetFilters(), Is.Empty);
         Assert.That(model.GetRowCount(), Is.EqualTo(3), "queries again without the removed column");
     }
@@ -3433,5 +3433,130 @@ public class EFCoreTests : IDisposable
         model.SetSortedColumn(null, false);
         model.GetCurrentRowCount();
         Assert.That(model.Queries, Is.GreaterThan(queries), "clearing a sort is a change");
+    }
+    // Three groups, the Nome order unlike the Id order
+    private void SeedGroups(int count)
+    {
+        using var dbCtx = _dbCtxFactory.CreateDbContext();
+        for (int i = 0; i < count; i++)
+            dbCtx.Add(new MGAAdesione { NumeroPolizza = $"P{i:D6}", NumeroAdesione = (uint)(100 + i), Cognome = $"C{i % 3}",
+                Nome = $"N{count - i:D3}", DataNascita = new DateOnly(1980, 1, 1), Legame = MGAAdesione.TipoLegame.Titolare });
+        dbCtx.SaveChanges();
+    }
+
+    private List<int> IdsInDatabase(Func<IQueryable<MGAAdesione>, IQueryable<MGAAdesione>> order)
+    {
+        using var dbCtx = _dbCtxFactory.CreateDbContext();
+        return [.. order(dbCtx.MGAAdesione).Select(a => a.Id)];
+    }
+
+    private static List<int> Ids(EFDataGridModel<MGADbContext, MGAAdesione> model) =>
+        [.. Enumerable.Range(0, model.GetCurrentRowCount()).Select(i => model.GetItem(i).Id)];
+
+    /// <summary>
+    /// Two EF columns are sorted by the database, the first descending: the first pass already holds the first rows of the
+    /// whole order, and the passes after it go on in the same order.
+    /// </summary>
+    [Test]
+    public async Task TwoKeysAreSortedByTheDatabaseTest()
+    {
+        SeedGroups(30);
+        using var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            MinRowsToRead = 10,
+        };
+        model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
+        model.AddEFColumn("Nome", new Column<MGAAdesione, string>("Nome"), a => a.Nome);
+        model.SetSortedColumns([new("Cognome", false), new("Nome", true)]);
+        List<int> expected = IdsInDatabase(q => q.OrderByDescending(a => a.Cognome).ThenBy(a => a.Nome));
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        List<int> read = Ids(model);
+        Assert.That(read, Is.EqualTo(expected.Take(read.Count)), "the first rows of the whole order: not the rows read, sorted in memory");
+        await model.ReadAllDataAsync();
+        Assert.That(Ids(model), Is.EqualTo(expected));
+    }
+
+    /// <summary>A key the database cannot sort sends every key to memory: the rows come in the order of both.</summary>
+    [Test]
+    public async Task AKeyInMemorySortsEveryKeyInMemoryTest()
+    {
+        SeedGroups(30);
+        using var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            ReadAll = true,
+        };
+        model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
+        model.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome"), a => a.Nome);   // not pushed down
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", false)]);
+        Assert.That(Ids(model), Is.EqualTo(IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenByDescending(a => a.Nome))));
+    }
+
+    /// <summary>
+    /// Paged, a key the database cannot sort leaves it paging in the base order: a pass holds the first rows of that order,
+    /// sorted in memory by both keys, and once every row is read they are in the order of both.
+    /// </summary>
+    [Test]
+    public async Task AKeyInMemoryOnAPagedModelSortsTheRowsReadTest()
+    {
+        SeedGroups(30);
+        using var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            MinRowsToRead = 10,
+        };
+        model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
+        model.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome"), a => a.Nome);   // not pushed down
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", false)]);
+        List<int> byBoth = IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenByDescending(a => a.Nome));
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        List<int> read = Ids(model);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read, Has.Count.LessThan(byBoth.Count), "paged");
+            Assert.That(read, Is.EquivalentTo(IdsInDatabase(q => q.OrderBy(a => a.Id)).Take(read.Count)), "the first rows of the base order");
+            Assert.That(read, Is.EqualTo(byBoth.Where(read.Contains)), "sorted by both keys");
+        });
+        await model.ReadAllDataAsync();
+        Assert.That(Ids(model), Is.EqualTo(byBoth));
+    }
+
+    /// <summary>
+    /// A post that changes only the second key's value moves the row in the order the database pages by: every row comes once,
+    /// in that order.
+    /// </summary>
+    [Test]
+    public async Task APostOnTheSecondKeyMovesTheRowTest()
+    {
+        SeedGroups(30);
+        var model = new EditableEFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            MinRowsToRead = 10,
+        };
+        model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
+        model.AddEFColumn("Nome", new Column<MGAAdesione, string>("Nome"), a => a.Nome);
+        model.SetSortedColumns([new("Cognome", true), new("Nome", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        model.SetCurrentRow(0);
+        MGAAdesione edited = await model.EditAsync();
+        edited.Nome = "N999";   // last of its group, its Cognome unchanged
+        using (var dbCtx = _dbCtxFactory.CreateDbContext())
+        {
+            dbCtx.MGAAdesione.Single(a => a.Id == edited.Id).Nome = "N999";
+            dbCtx.SaveChanges();
+        }
+        await model.PostAsync();
+        await model.ReadAllDataAsync();
+        Assert.That(Ids(model), Is.EqualTo(IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenBy(a => a.Nome))));
     }
 }

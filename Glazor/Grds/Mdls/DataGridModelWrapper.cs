@@ -32,12 +32,6 @@ public class DataGridModelWrapper<TGridItem> : GridModelWrapper<TGridItem>, IDat
     public virtual IReadOnlyDictionary<string, AFilterDef> GetFilters() => _dataGridModel.GetFilters();
 
     /// <inheritdoc/>
-    public virtual string? GetSortedColumn() => _dataGridModel.GetSortedColumn();
-
-    /// <inheritdoc/>
-    public virtual SortType GetSortType() => _dataGridModel.GetSortType();
-
-    /// <inheritdoc/>
     public virtual bool IsFilterable() => _dataGridModel.IsFilterable();
 
     /// <inheritdoc/>
@@ -50,5 +44,15 @@ public class DataGridModelWrapper<TGridItem> : GridModelWrapper<TGridItem>, IDat
     public virtual async ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default) => await _dataGridModel.SearchOnSortedColumnAsync(value, ct);
 
     /// <inheritdoc/>
-    public virtual void SetSortedColumn(string? columnName, bool ascending) => _dataGridModel.SetSortedColumn(columnName, ascending);
+    /// <remarks>Goes through <see cref="SetSortedColumns"/>: a subclass that changes the sort overrides that one.</remarks>
+    public void SetSortedColumn(string? columnName, bool ascending) => SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
+
+    /// <inheritdoc/>
+    public virtual IReadOnlyList<SortedColumn> GetSortedColumns() => _dataGridModel.GetSortedColumns();
+
+    /// <inheritdoc/>
+    public virtual void SetSortedColumns(IEnumerable<SortedColumn> columns) => _dataGridModel.SetSortedColumns(columns);
+
+    /// <inheritdoc/>
+    public virtual bool IsMultiSortable() => _dataGridModel.IsMultiSortable();
 }

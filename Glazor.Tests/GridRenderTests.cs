@@ -610,8 +610,7 @@ public class GridRenderTests
         await (await MenuEntryAsync(cut, "Name", TextKeys.SortDescending)).Find("a").ClickAsync(new());
         Assert.Multiple(() =>
         {
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Name"));
-            Assert.That(model.GetSortType(), Is.EqualTo(SortType.Desc));
+            Assert.That(model.GetSortedColumns(), Is.EqualTo(new SortedColumn[] { new("Name", false) }));
         });
 
         await cut.InvokeAsync(() => cut.Instance.SetFilter("Name", new DefaultDef { Value = "Name01" }));
@@ -641,7 +640,7 @@ public class GridRenderTests
         Assert.Multiple(() =>
         {
             Assert.That(states, Is.EqualTo(new[] { "ascending", "descending", "none" }));
-            Assert.That(cut.Instance.GetModel() is IDataGridModel<Product> m ? m.GetSortedColumn() : "?", Is.Null);
+            Assert.That(cut.Instance.GetModel() is IDataGridModel<Product> m ? m.GetSortedColumns().FirstOrDefault()?.Name : "?", Is.Null);
         });
     }
 
@@ -1757,7 +1756,7 @@ public class GridRenderTests
             Assert.That(grid.Instance.GetShownColumns(), Is.EqualTo(new[] { "Name (it)", "Code" }));
             Assert.That(grid.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name (it)" }));
             Assert.That(model.GetRowCount(), Is.EqualTo(1));
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Name (it)"));
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name (it)"));
             Assert.That(grid.Instance.GetColumn(model.GetColumnIndex("Name (it)")).GetPreferredSize(), Is.EqualTo(33));
             Assert.That(grid.Find("thead").TextContent, Does.Contain("Name (en)").And.Not.Contain("Name (it)"), "the header follows the label");
         });

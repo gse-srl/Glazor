@@ -21,6 +21,7 @@
         <Defer>
         @{
             EndCollectingColumns();
+            DropStaleSizePreview();
             SyncBeforeRendering();
         }
         @if (Stopped)
@@ -178,13 +179,11 @@
                                 string? groupId = groupIds[groupIdx];
                                 if (groupId == null)
                                 {
-                                    // Columns without a group sit under an empty cell, as under a group with no label, their
-                                    // headers in the second row: that row is never empty, and the header keeps its height
-                                    // whatever columns are in view. The cell is as tall as a group's label in its clamper, and
-                                    // fixed only above fixed columns alone
+                                    // Columns without a group sit under one cell, fixed or not, their headers in the second row:
+                                    // that row is never empty, and the header keeps its height whatever columns are in view. The
+                                    // cell is as tall as a group's label in its clamper
                                     int gspan = groupSpans[groupIdx];
-                                    bool allFixed = columns.Skip(i).Take(gspan).All(c => c.IsFixed());
-                                    <td class="no-group @(allFixed ? "fixed" : "")" colspan="@gspan"><div class="glazor clamper"><div class="ellipsis">&nbsp;</div></div></td>
+                                    <td class="no-group" colspan="@gspan"><div class="glazor clamper"><div class="ellipsis">&nbsp;</div></div></td>
                                     i += gspan - 1;
                                     groupIdx++;
                                 }
@@ -572,6 +571,10 @@
         if (Layoutable && ColumnDragEnabled && ShowHeader)
         {
             <ColumnDrag HeaderRef="@headRef" Enabled="@IsColumnDragActive()" OnDrop="ColumnDropped" OnScroll="ScrollWhileDragging"/>
+        }
+        if (Layoutable && ColumnResizeEnabled && ShowHeader)
+        {
+            <ColumnSizer HeaderRef="@headRef" Enabled="@(!model.IsCurrentRowFrozen())" OnPreview="PreviewColumnSize" OnCommit="CommitColumnSize" OnCancel="CancelColumnSize"/>
         }
         <ResizeObserver ObservedRef="@bodyRef" OnResize='e => { Resized(e.Width, null); Drawn(e.Height, null); }'/>
         <ResizeObserver ObservedRef="@vertHeightRef" OnResize='e => Resized(null, e.Height)'/>

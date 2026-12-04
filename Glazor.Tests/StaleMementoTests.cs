@@ -65,7 +65,7 @@ public class StaleMementoTests
             Assert.That(cut.Instance.GetShownColumns(), Is.EqualTo(new[] { "Code", "Price" }),
                 "the unknown column is dropped, the known ones survive in order");
             Assert.That(cut.Instance.GetFilters(), Is.Empty, "the filter on the unknown column is dropped");
-            Assert.That(cut.Instance.GetModel().GetSortedColumn(), Is.Null, "the sort on the unknown column is dropped");
+            Assert.That(cut.Instance.GetModel().GetSortedColumns().FirstOrDefault()?.Name, Is.Null, "the sort on the unknown column is dropped");
             Assert.That(cut.Markup, Does.Contain("C00"), "and the grid still renders its rows");
         });
     }
@@ -301,7 +301,7 @@ public class StaleMementoTests
         {
             Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name" }));
             Assert.That(model.GetRowCount(), Is.EqualTo(1));
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Price"));
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Price"));
             Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Price", "Name", "Extra" }));
         });
     }
@@ -362,7 +362,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters(), Is.Empty);
-            Assert.That(model.GetSortedColumn(), Is.Null);
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
             Assert.That(model.GetRowCount(), Is.EqualTo(6));
         });
     }
@@ -487,8 +487,7 @@ public class StaleMementoTests
         {
             Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Name", "Code" }));
             Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name" }));
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Name"));
-            Assert.That(model.GetSortType(), Is.EqualTo(SortType.Desc));
+            Assert.That(model.GetSortedColumns(), Is.EqualTo(new SortedColumn[] { new("Name", false) }));
             Assert.That(model.GetRowCount(), Is.EqualTo(1));
         });
         await cut.InvokeAsync(() => cut.Instance.SetFilters(new Dictionary<string, AFilterDef>()));
@@ -498,7 +497,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters(), Is.Empty, "applied once, not again at the next column change");
-            Assert.That(model.GetSortedColumn(), Is.EqualTo("Code"));
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Code"));
         });
     }
 
@@ -989,7 +988,7 @@ public class StaleMementoTests
             Assert.That(cut.Instance.GetColumnsToShow(), Is.EqualTo(new[] { "Code", "Name" }));
             Assert.That(cut.Instance.GetColumn(model.GetColumnIndex("Name")).GetPreferredSize(), Is.Not.EqualTo(33));
             Assert.That(cut.Instance.GetFilters(), Is.Empty);
-            Assert.That(model.GetSortedColumn(), Is.Null);
+            Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
             Assert.That(model.GetRowCount(), Is.EqualTo(6));
         });
     }
@@ -1012,7 +1011,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters(), Is.Empty);
-            Assert.That(withName.GetSortedColumn(), Is.Null);
+            Assert.That(withName.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
             Assert.That(withName.GetRowCount(), Is.EqualTo(5));
         });
     }
@@ -1067,7 +1066,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters().Keys, Is.EqualTo(new[] { "Name" }));
-            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"));
+            Assert.That(second.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"));
             Assert.That(second.GetRowCount(), Is.EqualTo(1));
         });
     }
@@ -1107,7 +1106,7 @@ public class StaleMementoTests
         cut.Render(ps => ps.Add(g => g.Model, withName));
         Assert.Multiple(() =>
         {
-            Assert.That(withName.GetSortedColumn(), Is.Null);
+            Assert.That(withName.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
             Assert.That(withName.GetRowCount(), Is.EqualTo(6));
         });
     }
@@ -1143,7 +1142,7 @@ public class StaleMementoTests
         cut.Render();
         Assert.Multiple(() =>
         {
-            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"));
+            Assert.That(second.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"));
             Assert.That(second.GetRowCount(), Is.EqualTo(1));
         });
     }
@@ -1164,7 +1163,7 @@ public class StaleMementoTests
         cut.Render();
         Assert.Multiple(() =>
         {
-            Assert.That(tree.GetSortedColumn(), Is.EqualTo("Name"));
+            Assert.That(tree.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"));
             Assert.That(tree.GetRowCount(), Is.EqualTo(1));
         });
     }
@@ -1189,8 +1188,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters(), Is.Empty);
-            Assert.That(second.GetSortedColumn(), Is.EqualTo("Code"));
-            Assert.That(second.GetSortType(), Is.EqualTo(SortType.Desc));
+            Assert.That(second.GetSortedColumns(), Is.EqualTo(new SortedColumn[] { new("Code", false) }));
             Assert.That(second.GetRowCount(), Is.EqualTo(5));
         });
     }
@@ -1211,7 +1209,7 @@ public class StaleMementoTests
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.GetFilters(), Is.Empty);
-            Assert.That(second.GetSortedColumn(), Is.Null);
+            Assert.That(second.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
             Assert.That(second.GetRowCount(), Is.EqualTo(5));
         });
     }
@@ -1247,9 +1245,9 @@ public class StaleMementoTests
         cut.Render(ps => ps.Add(g => g.Model, second).Add(g => g.Saved, NameFilteredAndSorted));
         Assert.Multiple(() =>
         {
-            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"), "the new model sorted");
+            Assert.That(second.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"), "the new model sorted");
             Assert.That(second.GetRowCount(), Is.EqualTo(1), "and filtered");
-            Assert.That(first.GetSortedColumn(), Is.Null, "the old model left alone");
+            Assert.That(first.GetSortedColumns().FirstOrDefault()?.Name, Is.Null, "the old model left alone");
             Assert.That(first.GetRowCount(), Is.GreaterThan(1));
         });
     }
@@ -1291,9 +1289,9 @@ public class StaleMementoTests
         cut.Render(ps => ps.Add(g => g.Model, second).Add(g => g.Saved, NameFilteredAndSorted));
         Assert.Multiple(() =>
         {
-            Assert.That(second.GetSortedColumn(), Is.EqualTo("Name"), "the new model sorted");
+            Assert.That(second.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Name"), "the new model sorted");
             Assert.That(second.GetRowCount(), Is.EqualTo(1), "and filtered");
-            Assert.That(first.GetSortedColumn(), Is.Null, "the old model left alone");
+            Assert.That(first.GetSortedColumns().FirstOrDefault()?.Name, Is.Null, "the old model left alone");
         });
     }
 }

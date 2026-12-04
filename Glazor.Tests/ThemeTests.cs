@@ -43,6 +43,7 @@ public class ThemeTests
 
     [TestCase("glazor-dark.css")]
     [TestCase("glazor-paper.css")]
+    [TestCase("glazor-very-light.css")]
     public void AThemeRedefinesDeclaredPropertiesOnlyTest(string theme)
     {
         var declared = Declared(Css("glazor.css"));

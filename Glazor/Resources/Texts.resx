@@ -201,6 +201,24 @@
   <data name="PreferredSize" xml:space="preserve">
     <value>Pref. size</value>
   </data>
+  <data name="DefaultSize" xml:space="preserve">
+    <value>Default size</value>
+  </data>
+  <data name="ThenSortAscending" xml:space="preserve">
+    <value>Then sort ascending</value>
+  </data>
+  <data name="ThenSortDescending" xml:space="preserve">
+    <value>Then sort descending</value>
+  </data>
+  <data name="RemoveFromSort" xml:space="preserve">
+    <value>Remove from sort</value>
+  </data>
+  <data name="SortKeyAscending" xml:space="preserve">
+    <value>Sort key {0}, ascending</value>
+  </data>
+  <data name="SortKeyDescending" xml:space="preserve">
+    <value>Sort key {0}, descending</value>
+  </data>
   <data name="ShowRow" xml:space="preserve">
     <value>Show the row with all its columns</value>
   </data>

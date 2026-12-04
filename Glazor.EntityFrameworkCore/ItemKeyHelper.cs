@@ -42,6 +42,15 @@ internal sealed class ItemKeyHelper<TGridItem>
 
     internal IOrderedQueryable<TGridItem> ThenBy(IOrderedQueryable<TGridItem> query, bool ascending) => ThenBy(query, ascending, 0);
 
+    // By the sort keys, then by the key in the first one's direction: a total order, for paging by offset
+    internal IOrderedQueryable<TGridItem> OrderBy(IQueryable<TGridItem> query, IReadOnlyList<(Expression<Func<TGridItem, object?>> Expr, bool Asc)> keys)
+    {
+        IOrderedQueryable<TGridItem> ordered = keys[0].Asc ? query.OrderBy(keys[0].Expr) : query.OrderByDescending(keys[0].Expr);
+        for (int i = 1; i < keys.Count; i++)
+            ordered = keys[i].Asc ? ordered.ThenBy(keys[i].Expr) : ordered.ThenByDescending(keys[i].Expr);
+        return ThenBy(ordered, keys[0].Asc);
+    }
+
     private IOrderedQueryable<TGridItem> ThenBy(IOrderedQueryable<TGridItem> query, bool ascending, int from)
     {
         for (int i = from; i < _parts.Length; i++)

@@ -8,6 +8,7 @@
     <link href="_content/Glazor/glazor.css" rel="stylesheet" />
     <link id="glazor-dark" href="_content/Glazor/glazor-dark.css" rel="stylesheet" disabled />
     <link id="glazor-paper" href="_content/Glazor/glazor-paper.css" rel="stylesheet" disabled />
+    <link id="glazor-very-light" href="_content/Glazor/glazor-very-light.css" rel="stylesheet" disabled />
     <link rel="stylesheet" href="@Assets["Glazor.Demo.styles.css"]" />
     <link rel="stylesheet" href="demo.css" />
     @* no prerender: the grids fetch and the spinner shows during the first render, which needs the circuit *@
@@ -22,10 +23,11 @@
         // the theme picker: one theme stylesheet on over glazor.css, and the page's own colours with it
         window.glazorDemo = {
             setTheme: theme => {
-                for (const name of ['dark', 'paper'])
+                for (const name of ['dark', 'paper', 'very-light'])
                     document.getElementById('glazor-' + name).disabled = name !== theme;
                 document.body.classList.toggle('dark', theme === 'dark');
                 document.body.classList.toggle('paper', theme === 'paper');
+                document.body.classList.toggle('very-light', theme === 'very-light');
             }
         };
     </script>

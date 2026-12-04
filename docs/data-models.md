@@ -325,7 +325,7 @@ order they run:
 
 | Member | Runs | Use it to |
 | --- | --- | --- |
-| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs`, `SortedColumn` and `SortedAsc`. Composes the pushed-down filters, through `FilterQueryable`, the sort and the `Skip`/`Take`. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
+| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs` and `SortedColumns`, every sort key in order. Composes the pushed-down filters, through `FilterQueryable`, the sort and the `Skip`/`Take`. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
 | `FilterQueryable(dbContext, query, filterDefs)` | Inside `CompleteQueryable`, before the sort; also in a single-row `ReloadItemAsync`, which decides with it whether the row still passes the filters. | Change how filters are translated, or which rows a filter admits: the reload then agrees with the paged query, and the paging offset stays right. Call `base` for the filters you leave to their definitions. |
 | `RefineQueryBeforeExec(dbContext, singleItemReload, query)` | Inside `CompleteQueryable`, after filters and sort, before paging; also before a single-row `ReloadItemAsync`; and once after each `ForceReload`, on the base query, unfiltered and never run, to read its order. | Add `Include`s, a projection, or drop heavy columns that must stay queryable for a `WHERE` but need not be fetched. |
 | `RefineItemAsync(dbContext, item, phase, ct)` | Per row: `BeforeFiltering` for every row the query returned, `AfterFiltering` for the rows that survived the in-memory filters, `SingleItemReload` on a re-read. | Load what in-memory filters need (`BeforeFiltering`, keep it cheap), or trim what will be held and spilled (`AfterFiltering`, and `SingleItemReload`, whose row is stored as it returns it, but for what the in-memory filters read). |
@@ -422,7 +422,9 @@ remove it.
 model a filter still tests every row, as it is read: the model queries again until enough rows pass, so a filter that
 admits few rows costs many queries. A sort covers only the rows read so far, sorted again as each window arrives, so
 rows already on screen can move while the user pages; setting such a sort logs a warning. `EFProperty` pushes the
-work into SQL, over the whole table.
+work into SQL, over the whole table. Under a sort by several columns the database sorts only when every key is an
+`EFProperty` column, since paging by offset cannot split an order between it and memory: one `Property` key sorts them
+all in memory.
 
 **Reload after a column changes what it reads.** A sorted or filtered column whose `EFProperty` changes, as one the page
 switches from `r => r.Name` to `r => r.Code`, or one whose lambda reads state that changes, as `_lang == "it" ? r.NameIt :
@@ -572,7 +574,7 @@ own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent
   and makes its first row shown current, or leaves "More…" current when a filter shows none of the page. A page asks for one row more, so the "More…" row never shows below a folder read whole,
   and a filter keeps a folder while it has more to read.
 - **Sort.** Each level is sorted in memory, siblings among themselves. A level read a page at a time, the roots or a folder's
-  paged children, is sorted by the database when the sorted column is an `EFProperty`, so it stays paged; another column
+  paged children, is sorted by the database when every sorted column is an `EFProperty`, so it stays paged; another column
   reads all of it, to sort it in memory. A level read whole before the sort is sorted in memory, with no query, even on an
   `EFProperty`: where the database orders the column otherwise than .NET, an enum stored as its name or text under a
   collation of its own, those levels and the ones the database sorts show their rows in the two orders.
@@ -669,7 +671,8 @@ protected constructors: they are not instantiated directly. Derive from one to i
 filtering rows out, or adapting a model to a different shape. `Treegliaria` uses this internally to add its expansion
 column; `MultiSelGrid`'s wrapping grid model implements the interfaces directly. `OnModelChanged` reports the wrapped model's
 changes; a wrapper whose own rows change, one that filters them on a switch of the page say, raises the change with
-`FireModelChanged`, as a model derived from `AGridModel<T>` does.
+`FireModelChanged`, as a model derived from `AGridModel<T>` does. A wrapper that changes the sort overrides
+`SetSortedColumns`, through which its `SetSortedColumn` goes too, and `GetSortedColumns`.
 
 ## A paged model of your own
 
@@ -736,13 +739,12 @@ public class OrdersModel(IOrdersApi api) : AGridModel<Order>, IDataGridModel<Ord
 
     // No sort, filter or search
     public bool IsSortable() => false;
-    public void SetSortedColumn(string? columnName, bool ascending)
+    public void SetSortedColumns(IEnumerable<SortedColumn> columns)
     {
-        if (columnName != null)
+        if (columns.Any())
             throw new NotSupportedException();
     }
-    public string? GetSortedColumn() => null;
-    public SortType GetSortType() => SortType.None;
+    public IReadOnlyList<SortedColumn> GetSortedColumns() => [];
     public bool CanSearchOnSortedColumn() => false;
     public ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default) => throw new NotSupportedException();
     public bool IsFilterable() => false;

@@ -189,7 +189,7 @@ public class SortableColumnTests
             cut.InvokeAsync(() => cut.Instance.RestoreMemento(saved)).GetAwaiter().GetResult();
             cut.Render();
         });
-        Assert.That(model.GetSortedColumn(), Is.Null);
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.Null);
     }
 
     /// <summary>
@@ -208,10 +208,10 @@ public class SortableColumnTests
         Memento own = cut.Instance.CreateMemento();
         cut.InvokeAsync(() => model.SetSortedColumn("Name", true)).GetAwaiter().GetResult();
         cut.InvokeAsync(() => cut.Instance.RestoreMemento(own)).GetAwaiter().GetResult();
-        Assert.That(model.GetSortedColumn(), Is.EqualTo("Id"), "the grid's own memento");
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Id"), "the grid's own memento");
         cut.InvokeAsync(() => model.SetSortedColumn("Name", true)).GetAwaiter().GetResult();
         cut.InvokeAsync(() => cut.Instance.RestoreMemento(null)).GetAwaiter().GetResult();
-        Assert.That(model.GetSortedColumn(), Is.EqualTo("Id"), "the reset");
+        Assert.That(model.GetSortedColumns().FirstOrDefault()?.Name, Is.EqualTo("Id"), "the reset");
     }
 
     private sealed record Ranked(int Id, int Rank);

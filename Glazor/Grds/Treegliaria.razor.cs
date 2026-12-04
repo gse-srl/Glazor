@@ -24,7 +24,7 @@ public static class Treegliaria
 /// </summary>
 /// <param name="Layout">The columns shown and the sizes the user set; null for a grid that is not layoutable.</param>
 /// <param name="FiltersDefs">The filters applied, by column name.</param>
-/// <param name="SorterColumns">The column the grid is sorted by, if any; empty when it is not sorted.</param>
+/// <param name="SorterColumns">The columns the grid is sorted by, the first deciding; empty when it is not sorted.</param>
 /// <param name="Tree">The nodes expanded and the one zoomed on.</param>
 public record TreeMemento(GridLayout? Layout, IReadOnlyDictionary<string, AFilterDef> FiltersDefs, IReadOnlyList<SortedColumn> SorterColumns,
     TreeState Tree) : Memento(Layout, FiltersDefs, SorterColumns);
@@ -169,6 +169,10 @@ public partial class Treegliaria<TGridItem> : IGrigliaria<TGridItem>, IHandleEve
     /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnDragEnabled"/>
     [Parameter]
     public bool ColumnDragEnabled { get; set; } = true;
+
+    /// <inheritdoc cref="ADataGrid{TGridItem}.ColumnResizeEnabled"/>
+    [Parameter]
+    public bool ColumnResizeEnabled { get; set; } = true;
 
     /// <inheritdoc cref="ADataGrid{TGridItem}.FilterDefFactory"/>
     [Parameter]

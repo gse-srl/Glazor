@@ -16,8 +16,7 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
 
     private readonly MyList<TGridItem> _orgData;
 
-    private string? _sortedColumn;
-    private bool _sortedAsc;
+    private IReadOnlyList<SortedColumn> _sort = [];
 
     private readonly FiltersDefs _filtersDefs;
 
@@ -56,15 +55,16 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
     /// <exception cref="InvalidOperationException">Thrown if the current row is frozen and the column is sorted or filtered.</exception>
     public override IColumn<TGridItem>? RemoveColumn(string columnName)
     {
-        if (IsCurrentRowFrozen() && (columnName == _sortedColumn || _filtersDefs.Definitions.ContainsKey(columnName)))
+        bool sorted = _sort.Any(k => k.Name == columnName);
+        if (IsCurrentRowFrozen() && (sorted || _filtersDefs.Definitions.ContainsKey(columnName)))
             // dropping its sort or filter would move the rows around the pending one
             throw new InvalidOperationException("A pending edit or insert holds the current row");
         IColumn<TGridItem>? res = base.RemoveColumn(columnName);
         if (res == null)
             return null;
-        if (columnName == _sortedColumn)
+        if (sorted)
         {
-            _sortedColumn = null;
+            _sort = [.. _sort.Where(k => k.Name != columnName)];
             Invalidate(default);
         }
         if (_filtersDefs.Remove(columnName))
@@ -188,7 +188,7 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
         _itemToBeRestored = default;
         TGridItem? previous = _previous;
         _previous = default;
-        if (_sortedColumn == null && _filtersDefs.Count <= 0)
+        if (_sort.Count == 0 && _filtersDefs.Count <= 0)
         {
             _data = _orgData.AsReadOnly();
         }
@@ -196,8 +196,7 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
         {
             List<TGridItem> ndata = new(_orgData);
             _data = ndata.AsReadOnly();
-            int colIdx = GetColumnIndex(_sortedColumn.RequireNotNull());
-            SortStable(ndata, new ColumnComparer<TGridItem>(this, GetComparerForColumn(colIdx), _sortedAsc, colIdx));
+            SortStable(ndata, SortKeys.Comparer(this, _sort, GetComparerForColumn));
         }
         else
         {
@@ -209,11 +208,8 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
                 if (memFilter.Includes(el))
                     ndata.Add(el);
             }
-            if (_sortedColumn != null)
-            {
-                int colIdx = GetColumnIndex(_sortedColumn.RequireNotNull());
-                SortStable(ndata, new ColumnComparer<TGridItem>(this, GetComparerForColumn(colIdx), _sortedAsc, colIdx));
-            }
+            if (_sort.Count > 0)
+                SortStable(ndata, SortKeys.Comparer(this, _sort, GetComparerForColumn));
         }
         if (itemToBeRestored != null)
         {
@@ -316,32 +312,28 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
     }
 
     /// <inheritdoc/>
-    public string? GetSortedColumn()
-    {
-        return _sortedColumn;
-    }
-
-    /// <inheritdoc/>
-    public SortType GetSortType()
-    {
-        return _sortedColumn == null ? SortType.None : (_sortedAsc ? SortType.Asc : SortType.Desc);
-    }
-
-    /// <inheritdoc/>
     public void SetSortedColumn(string? columnName, bool ascending)
     {
-        if (_sortedColumn == columnName && (columnName == null || _sortedAsc == ascending))   // no sort has no direction
+        SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
+    }
+
+    /// <inheritdoc/>
+    public IReadOnlyList<SortedColumn> GetSortedColumns() => _sort;
+
+    /// <inheritdoc/>
+    public void SetSortedColumns(IEnumerable<SortedColumn> columns)
+    {
+        List<SortedColumn> keys = [.. columns];
+        if (keys.SequenceEqual(_sort))
             return;
         if (IsCurrentRowFrozen())
             throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (columnName != null && GetColumnIndex(columnName) < 0)
-            throw new ArgumentException($"Column not found: {columnName}");
-        if (columnName != null)   // a column the user cannot sort may still be sorted in code
-            PocoColumnComparer.CheckCanSort(columnName, GetColumn(GetColumnIndex(columnName)).GetValueType(), GetComparerForColumn(GetColumnIndex(columnName)));
-        _sortedColumn = columnName;
-        _sortedAsc = ascending;
+        _sort = SortKeys.Checked(this, keys, GetComparerForColumn);
         Invalidate();
     }
+
+    /// <inheritdoc/>
+    public bool IsMultiSortable() => true;
 
     /// <inheritdoc/>
     /// <remarks>The token is ignored here: the data is already in memory, so there is no fetch to cancel.</remarks>
@@ -350,12 +342,13 @@ public class DataGridModel<TGridItem> : AMemGridModel<TGridItem>, IDataGridModel
     {
         if (IsCurrentRowFrozen())
             throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (_sortedColumn == null)
+        if (_sort.Count == 0)
             throw new InvalidOperationException($"No sorted column");
         SyncImpl();
-        int colIdx = GetColumnIndex(_sortedColumn);
+        // on the first key: the rows are in its order whatever the later keys
+        int colIdx = GetColumnIndex(_sort[0].Name);
         return ValueTask.FromResult(PocoColumnComparer.BinarySearch(_data!, this, colIdx, value,
-            _sortedAsc, GetComparerForColumn(colIdx)));
+            _sort[0].Asc, GetComparerForColumn(colIdx)));
     }
 
     /// <inheritdoc/>

@@ -351,15 +351,21 @@ required — both or neither throws at parameter-set time.
 - **`Sortable`** needs values that can be compared: a type that implements `IComparable<T>` or `IComparable`, nullable or
   not, or `object`, unless the model supplies a comparer through `GetComparerForColumn`. A sortable column of a type that
   implements neither, a record, a class or a collection, throws `InvalidOperationException` at the first render, on an EF
-  model too: set `Sortable="false"` on it.
+  model too: set `Sortable="false"` on it. The user sorts by several columns with Shift+click on the headers, or the column
+  menu's Then sort; in code `SetSortedColumns([new("Group", true), new("Price", false)])`, each key with its direction, since
+  `SortedColumn`'s `Asc` defaults to descending. On an EF model the database sorts only when every key is an `EFProperty`.
 - **`GroupId`** groups adjacent columns under a shared header, which shows the `GroupId` itself (a `GHCellTemplate` for
-  other text), and needs `ShowColumnGroups="true"`. Adjacent columns without a group sit under one empty group cell, so the
+  other text), and needs `ShowColumnGroups="true"`. Adjacent columns without a group sit under one hatched group cell with no border, so the
   header keeps its height as the columns scroll.
 - **`ShownByDefault="false"`** keeps noisy identity columns available in the layout dialog but out of the way.
 - **A `Layoutable` grid lets the user drag a header to move its column,** past the columns in view by hovering the scroll
   arrows, or the fixed columns to go left; on a touch screen by the grip at the header's left. `ColumnDragEnabled="false"` turns
   it off. A header of your own (`HCellTemplate`) moves only if its `th` carries `data-glazor-col` (the column name) and
   `data-glazor-col-idx` (`context.ToShow.Idx`), and on touch only if it also holds a `<span class="glazor icon grip"></span>`.
+- **The user sizes a column of a `Layoutable` grid by dragging its header's right border,** or in the layout dialog; the column
+  menu's Default size puts back the column's own. The size goes into the layout, and so into the memento.
+  `ColumnResizeEnabled="false"` turns all three off. A header of your own is sized only if its `th` directly holds a
+  `<span class="glazor col-sizer" data-glazor-sizer="…"></span>` with the column name.
 - **`RowDialogEnabled="true"`** on the grid adds a footer button that opens the current row as a list, one line per column
   with its label and its value drawn as in the grid, the hidden columns after a separator; two buttons and
   `Ctrl`+`←`/`→` step through the rows. The button is disabled while every column it lists is in view. A column is listed unless it
@@ -480,7 +486,7 @@ element keeps working — see `references/gotchas.md` § The behaviours for what
 guarantee.
 
 Every colour and icon is a `--glazor-*` custom property declared in `glazor.css`; `glazor-dark.css`, linked after it,
-is the dark theme, `glazor-paper.css` (light, warm) is one more linked the same way, and an app themes a part of the page by setting the properties on an ancestor. The icons are SVG masks
+is the dark theme, `glazor-paper.css` (light, warm) and `glazor-very-light.css` (white) are two more linked the same way, and an app themes a part of the page by setting the properties on an ancestor. The icons are SVG masks
 in the stylesheet, there are no images to replace. The property list is in `docs/Technical_Documentation.md` § Theming.
 
 The components' own texts — button titles, dialog labels, the column menu — are localized: English and Italian ship
