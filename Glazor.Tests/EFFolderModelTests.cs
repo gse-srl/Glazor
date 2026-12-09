@@ -444,6 +444,24 @@ public class EFFolderModelTests
         Assert.That(Ids(model), Is.EqualTo(expected), "the next passes in the same order");
     }
 
+    /// <summary>An EF column then one the database cannot sort: each level is read whole and sorted in memory by both.</summary>
+    [Test]
+    public async Task AnEFColumnThenAPlainOneSortALevelInMemoryTest()
+    {
+        using var model = NewModel();
+        model.AddEFColumn("Folder", new Column<Entry, bool>("Folder"), e => e.IsFolder);
+        model.SetSortedColumns([new("Folder", false), new("Size", true)]);
+        await model.FetchRowsAsync(0, 0);
+        int[] expected = [R2, R1, R3, .. Enumerable.Range(100, 25)];
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetCurrentRowCount(), Is.EqualTo(expected.Length), "every root read");
+            Assert.That(Ids(model), Is.EqualTo(expected));
+        });
+        await model.SetExpandedAsync(RowOf(model, R1), true);
+        Assert.That(Ids(model).SkipWhile(id => id != R1).Take(3), Is.EqualTo(new[] { R1, A, B }), "the children too, the folder first");
+    }
+
     [Test]
     public async Task AnEFColumnSortsTheRootsInTheDatabaseTest()
     {
@@ -1206,6 +1224,21 @@ public class EFFolderModelTests
         });
     }
 
+    /// <summary>Dispose releases the rows shown: the zoom path, which reads them without a build, comes back empty.</summary>
+    [Test]
+    public async Task DisposeReleasesTheRowsShownTest()
+    {
+        using var model = NewModel();
+        await model.SetExpandedAsync(RowOf(model, R1), true);
+        model.SetCurrentRow(RowOf(model, A));
+        await model.ZoomInAsync();
+        Assert.That(Ids(model), Is.EqualTo(new[] { A, A1, A2 }));
+        Assert.That(model.GetZoomPath().Select(e => e.Id), Is.EqualTo(new[] { R1, A }));
+
+        model.Dispose();
+        Assert.That(model.GetZoomPath(), Is.Empty);
+    }
+
     /// <summary>Collapse all while zoomed collapses the folders below the folder zoomed on, which stays expanded.</summary>
     [Test]
     public async Task CollapseAllWhileZoomedKeepsTheZoomedFolderOpenTest()
@@ -1262,6 +1295,42 @@ public class EFFolderModelTests
             Assert.That(Ids(model), Is.EqualTo(new[] { R1, B }));
             Assert.That(model.GetZoomLevel(), Is.EqualTo(1));
             Assert.That(model.GetZoomedItem()!.Id, Is.EqualTo(R1));
+        });
+    }
+
+    /// <summary>
+    /// A zoom that moves up shows the folder it moves to expanded, though collapse all closed it: by a zoom out, or because the
+    /// folder zoomed on is gone, at a build or at a reload of its row.
+    /// </summary>
+    [TestCase("zoom out")]
+    [TestCase("gone at a build")]
+    [TestCase("gone at a reload")]
+    public async Task AZoomMovedUpShowsTheFolderExpandedTest(string how)
+    {
+        using var model = NewModel();
+        await model.SetExpandedAsync(RowOf(model, R1), true);
+        model.SetCurrentRow(RowOf(model, A));
+        await model.ZoomInAsync();
+        await model.CollapseAllAsync(-1);   // R1 among the folders it closes
+        switch (how)
+        {
+            case "zoom out":
+                await model.ZoomOutAsync(1);
+                break;
+            case "gone at a build":
+                Exec($"DELETE FROM Entries WHERE Id IN ({A}, {A1}, {A2})");
+                model.ForceReload(true);
+                break;
+            default:
+                Exec($"DELETE FROM Entries WHERE Id IN ({A}, {A1}, {A2})");
+                Assert.That(await model.ReloadItemAsync(RowOf(model, A)), Is.False);
+                break;
+        }
+        await model.FetchRowsAsync(0, 0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetZoomedItem()!.Id, Is.EqualTo(R1));
+            Assert.That(Ids(model), Is.EqualTo(how == "zoom out" ? new[] { R1, A, A1, A2, B } : new[] { R1, B }));
         });
     }
 

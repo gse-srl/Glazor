@@ -219,6 +219,12 @@
   <data name="SortKeyDescending" xml:space="preserve">
     <value>Sort key {0}, descending</value>
   </data>
+  <data name="SortedAmongRowsRead" xml:space="preserve">
+    <value>Sorted among the rows read so far</value>
+  </data>
+  <data name="SortsAmongRowsRead" xml:space="preserve">
+    <value>Sorts only the rows read so far</value>
+  </data>
   <data name="ShowRow" xml:space="preserve">
     <value>Show the row with all its columns</value>
   </data>

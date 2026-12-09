@@ -92,6 +92,9 @@ public abstract class AFilterDef : IEquatable<AFilterDef>
     /// <summary>
     /// Upon deserialization a "prototype" instance is created via the default c-tor, it has to deserialize the information and return 
     /// the real instance.
+    /// The reader is on the <c>"def"</c> property name, not on its value: <c>JsonSerializer.Deserialize</c> steps onto the value
+    /// itself, and a <c>Read</c> that tests the token first calls <c>reader.Read()</c> to reach the value's <c>StartObject</c>.
+    /// It returns with the reader on the value's last token, as <c>JsonSerializer.Deserialize</c> leaves it.
     /// </summary>
     /// <returns>The definition read: the prototype filled in, or a new instance; <see cref="FilterDefFactory"/> keeps what is returned and
     ///     discards the prototype.</returns>

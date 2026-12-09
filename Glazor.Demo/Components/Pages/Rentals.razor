@@ -8,14 +8,12 @@
 
 <PageTitle>Glazor demo - Personalized columns</PageTitle>
 <h1>A larger paged grid, with personalized columns</h1>
-<p>The 16,044 rentals of the Sakila DVD store, in SQLite, joined to their customer, film, category, staff and payment in
-    the query. Five columns are personalized: the first opens the row's film in a dialog, the return date shows a badge
-    while the DVD is out, the rating marks the adult ones with a class, the amount is a styled cell with a class from its
-    value, and the days out are computed in the cell from the row, so that column neither sorts nor filters. The cast is a
-    collection, the ids of the film's actors: its cell shows their names, and its filter, an <code>EFValuesInSetDef</code>,
-    lists the actors read from the database with the number of their films, and keeps the rentals of a film with one of
-    those selected. The category, rating and staff filters are <code>EFDistinctDef</code>s over the values those columns have in the
-    grid's query.</p>
+<p>The 16,044 rentals of the Sakila DVD store, in SQLite, each with its customer, film and payment. The first column opens
+    the film in a dialog, Returned shows a badge while the DVD is out, and adult ratings and large payments are highlighted.
+    Cast filters by actor, with the number of their films (<code>EFValuesInSetDef</code>); Category, Rating and Staff list
+    the values in the data (<code>EFDistinctDef</code>).</p>
+<p>Days out is computed in memory, so it sorts only the rows read so far. Try: sort by Returned, then Shift+click Days out:
+    its arrow stays hollow until every rental is read.</p>
 
 <div class="rentals fill">
 <Grigliaria TGridItem="RentalRow" Model="_model" Spinner="@Gui.Spinner"
@@ -41,11 +39,7 @@
             }
         </DisplayTemplate>
     </GridColumn>
-    <GridColumn Property="@(x => x.ReturnDate)" Name="Days" Label="Days out" PreferredSize="7" Alignment="Alignment.Right" Sortable="false" Filterable="false">
-        <DisplayTemplate>
-            @(((context.Value ?? DateTime.Now) - context.Item.RentalDate).Days)
-        </DisplayTemplate>
-    </GridColumn>
+    <GridColumn Property="@(x => ((x.ReturnDate ?? DateTime.Now) - x.RentalDate).Days)" Name="Days" Label="Days out" PreferredSize="7" Alignment="Alignment.Right" Filterable="false" />
     <GridColumn EFProperty="@(x => x.Customer)" Name="Customer" Label="Customer" PreferredSize="18" />
     <GridColumn EFProperty="@(x => x.Email)" Name="Email" Label="Email" PreferredSize="24" />
     <GridColumn EFProperty="@(x => x.Film)" Name="Film" Label="Film" PreferredSize="20" />

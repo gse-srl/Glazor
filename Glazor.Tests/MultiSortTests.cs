@@ -246,6 +246,58 @@ public class MultiSortTests
         });
     }
 
+    // A paged model whose Price key orders only the rows read so far
+    private sealed class PriceAmongRowsReadModel(IDataGridModel<Product> wrapped) : DataGridModelWrapper<Product>(wrapped)
+    {
+        public override bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName) => columnName == "Price" && keys.Any(k => k.Name == columnName);
+    }
+
+    /// <summary>A key sorted among the rows read only shows its arrow hollow, says so in a title and to a screen reader; the others not.</summary>
+    [Test]
+    public void AKeySortedAmongTheRowsReadShowsItTest()
+    {
+        using BunitContext ctx = NewContext();
+        PriceAmongRowsReadModel model = new(ModelOf());
+        model.SetSortedColumns([new("Group", true), new("Price", true)]);
+        var cut = RenderGrid(ctx, model);
+        var group = SortLink(cut, "Group");
+        var price = SortLink(cut, "Price");
+        Assert.Multiple(() =>
+        {
+            Assert.That(price.QuerySelector(".icon.sort-asc.among-rows-read"), Is.Not.Null);
+            Assert.That(price.GetAttribute("title"), Is.EqualTo("Sorted among the rows read so far"));
+            Assert.That(price.QuerySelectorAll(".visually-hidden").Select(s => s.TextContent), Does.Contain("Sorted among the rows read so far"));
+            Assert.That(group.QuerySelector(".among-rows-read"), Is.Null);
+            Assert.That(group.HasAttribute("title"), Is.False);
+        });
+    }
+
+    /// <summary>
+    /// Before a sort, a column a click would sort among the rows read only says so in its title, and the menu draws the arrows
+    /// of the entries that would do so hollow; a column sorted over the whole table says nothing.
+    /// </summary>
+    [Test]
+    public void AColumnSaysBeforeASortThatItSortsTheRowsReadTest()
+    {
+        using BunitContext ctx = NewContext();
+        PriceAmongRowsReadModel model = new(ModelOf());
+        model.SetSortedColumns([new("Group", true)]);
+        var cut = RenderGrid(ctx, model);
+        var price = SortLink(cut, "Price");
+        var priceMenu = price.ParentElement!.QuerySelectorAll("dialog a");
+        Assert.Multiple(() =>
+        {
+            Assert.That(price.GetAttribute("title"), Is.EqualTo("Sorts only the rows read so far"));
+            Assert.That(price.QuerySelector(".icon"), Is.Null, "not sorted yet");
+            Assert.That(priceMenu.Where(a => a.QuerySelector(".among-rows-read") != null).Select(a => a.TextContent.Trim()),
+                Is.EqualTo(new[] { "Sort ascending", "Sort descending", "Then sort ascending", "Then sort descending" }));
+            Assert.That(priceMenu.Where(a => a.QuerySelector(".among-rows-read") != null).Select(a => a.GetAttribute("title")),
+                Has.All.EqualTo("Sorts only the rows read so far"));
+            Assert.That(SortLink(cut, "Code").HasAttribute("title"), Is.False);
+            Assert.That(SortLink(cut, "Code").ParentElement!.QuerySelectorAll("dialog .among-rows-read"), Is.Empty);
+        });
+    }
+
     /// <summary>The column menu offers Then sort on a column after the first key, and Remove from sort on a key among several.</summary>
     [Test]
     public async Task TheMenuAddsAndRemovesKeysTest()

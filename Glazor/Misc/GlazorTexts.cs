@@ -178,6 +178,10 @@ public static class TextKeys
     public const string SortKeyAscending = "SortKeyAscending";
     /// <summary>English: "Sort key {0}, descending".</summary>
     public const string SortKeyDescending = "SortKeyDescending";
+    /// <summary>English: "Sorted among the rows read so far".</summary>
+    public const string SortedAmongRowsRead = "SortedAmongRowsRead";
+    /// <summary>English: "Sorts only the rows read so far".</summary>
+    public const string SortsAmongRowsRead = "SortsAmongRowsRead";
     /// <summary>English: "Show the row with all its columns".</summary>
     public const string ShowRow = "ShowRow";
     /// <summary>English: "Reload the data".</summary>

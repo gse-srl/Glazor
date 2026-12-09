@@ -353,7 +353,7 @@ required — both or neither throws at parameter-set time.
   implements neither, a record, a class or a collection, throws `InvalidOperationException` at the first render, on an EF
   model too: set `Sortable="false"` on it. The user sorts by several columns with Shift+click on the headers, or the column
   menu's Then sort; in code `SetSortedColumns([new("Group", true), new("Price", false)])`, each key with its direction, since
-  `SortedColumn`'s `Asc` defaults to descending. On an EF model the database sorts only when every key is an `EFProperty`.
+  `SortedColumn`'s `Asc` defaults to descending. On a paged `EFDataGridModel` the database sorts the leading `EFProperty` keys and memory the rest, among the rows read. The header shows such a key's arrow hollow until the last row is read, and warns before such a sort in its title and the column menu.
 - **`GroupId`** groups adjacent columns under a shared header, which shows the `GroupId` itself (a `GHCellTemplate` for
   other text), and needs `ShowColumnGroups="true"`. Adjacent columns without a group sit under one hatched group cell with no border, so the
   header keeps its height as the columns scroll.

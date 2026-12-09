@@ -136,6 +136,8 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         _disposed = true;
         _rows = null;
         _roots = null;
+        _items = [];
+        _zoomItems = [];
         _children.Clear();
         _pendingReads.Clear();
         GC.SuppressFinalize(this);
@@ -320,7 +322,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         return path;
     }
 
-    // The sort when the database sorts every key, as for EFDataGridModel: a level cannot be read in an order split between it and memory
+    // The sort when the database sorts every key: a level cannot be read in an order split between it and memory, as a paged EFDataGridModel's is
     private IReadOnlyList<SortedColumn>? DatabaseOrder() =>
         _sort.Count > 0 && _sort.All(k => GetColumnIndex(k.Name) is int colIdx && colIdx >= 0 && GetColumnInfo(colIdx).QueryPushDownEnabled)
             ? _sort : null;
@@ -362,6 +364,8 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
                 if (rows.Count > 0 || _zoom == null)
                     break;
                 _zoom = _zoom.Parent;   // the folder zoomed on is gone: on its parent instead
+                if (_zoom != null)
+                    _expanded.Add(_zoom);   // zoomed on, the folder shows expanded
             }
             int current = -1;
             if (_moreRead is (PathKey folder, HashSet<PathKey> page))   // a filter may hide the first rows of the page, or all of them
@@ -648,7 +652,11 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
             }
         }
         if (!found && _zoom != null && _zoom.IsAtOrBelow(node.Path))
+        {
             _zoom = node.Path.Parent;   // a zoom through the row gone would read its level to the end too
+            if (_zoom != null)
+                _expanded.Add(_zoom);   // zoomed on, the folder shows expanded
+        }
         if (!found && _currentRow >= 0 && _currentRow < _rows.Count && _rows[_currentRow].Ancestry().Contains(node))
         {
             // a path through the row gone would make the build read its level to the end looking for it
@@ -805,7 +813,9 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         return ValueTask.CompletedTask;
     }
 
-    /// <summary>Climbs that many levels back up; zero or less goes all the way out. The current row stays.</summary>
+    /// <summary>
+    /// Climbs that many levels back up, to a folder shown expanded; zero or less goes all the way out. The current row stays.
+    /// </summary>
     public ValueTask ZoomOutAsync(int levels)
     {
         ReadUpToCurrentRow();
@@ -813,6 +823,8 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         {
             for (int i = 0; _zoom != null && (levels <= 0 || i < levels); i++)
                 _zoom = _zoom.Parent;
+            if (_zoom != null)
+                _expanded.Add(_zoom);   // zoomed on, the folder shows expanded
             Invalidate();
             FireModelChanged(GridModelChangeType.Other);
         }

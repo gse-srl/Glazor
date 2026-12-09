@@ -2,14 +2,11 @@
 
 <PageTitle>Glazor demo - Editable paged EF grid</PageTitle>
 <h1>Grigliaria over a paged EditableEFDataGridModel</h1>
-<p>The 3,503 tracks of the Chinook sample database, in SQLite. The grid reads a window of rows at a time, the spinner
-    covers each query, and every filter and sort is SQL over the whole table: the columns are <code>EFProperty</code>
-    ones over a row projected in the query. Page past what was read, sort by Artist, filter the genre.</p>
-<p>The Genre, Media and Price filters are <code>EFDistinctDef</code>s: each lists the values its column has in the grid's
-    query, read when the dialog opens. Price is a number, which the other set filters do not take.</p>
-<p>Edit a track with the pen or a double-click, or add one after the current row: the panel below saves it to the database,
-    and the grid reads the row back. A row the filter no longer admits stays shown until the next query, and one whose
-    sorted value changed moves to its new place. Every run starts from the sample data.</p>
+<p>The 3,503 tracks of the Chinook sample database, in SQLite. The grid reads the rows a page at a time, and every column
+    is an <code>EFProperty</code> one, so the database sorts and filters over the whole table. The Genre, Media and Price
+    filters list the values their column has in the database (<code>EFDistinctDef</code>).</p>
+<p>Try: scroll past the rows read, sort by Artist, filter Genre. Edit a track with the pen or a double-click, or add one
+    after the current row: the panel below saves it to the database. Every run starts from the sample data.</p>
 
 <Grigliaria TGridItem="TrackRow" Model="_model" Spinner="@Gui.Spinner"
             Layoutable="true" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true" ReloadEnabled="true"

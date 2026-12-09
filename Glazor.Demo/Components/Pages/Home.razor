@@ -4,11 +4,11 @@
 
 <PageTitle>Glazor demo - Grigliaria</PageTitle>
 <h1>Grigliaria</h1>
-<p>Five hundred in-memory rows and eighteen columns, more than fit: the horizontal scrollbar and the column buttons move
-    the window. Click a header to sort, the funnel to filter, the icon in the corner for the layout dialog; walk the rows
-    with the keys, type to search on the sorted column. Three columns are personalized: Active is a badge, Rating is stars,
-    an expensive Price gets a class, all from the column's template or <code>CellClassFn</code>; three groups share a header.
-    Supplier's filter lists the suppliers the rows have, with <code>ListDistinctDef</code>.</p>
+<p>Five hundred rows held in memory, with more columns than fit: the scrollbar and the arrows beside the header scroll
+    them. Active shows a badge, Rating shows stars and an expensive Price is highlighted; some columns share a group header.</p>
+<p>Try: click a header to sort, Shift+click another to add it; the funnel filters, and Supplier's lists only the suppliers
+    in the rows (<code>ListDistinctDef</code>). The icon in the top left corner chooses and arranges the columns. Move with
+    the arrow keys, or type to search the sorted column.</p>
 
 <div class="demo-grid fill">
 <Grigliaria TGridItem="Product" Model="_model" Spinner="@Gui.Spinner"

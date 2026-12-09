@@ -3479,9 +3479,9 @@ public class EFCoreTests : IDisposable
         Assert.That(Ids(model), Is.EqualTo(expected));
     }
 
-    /// <summary>A key the database cannot sort sends every key to memory: the rows come in the order of both.</summary>
+    /// <summary>Under ReadAll a later key the database cannot sort is sorted in memory with the one before: the rows come in the order of both.</summary>
     [Test]
-    public async Task AKeyInMemorySortsEveryKeyInMemoryTest()
+    public async Task AKeyInMemoryUnderReadAllSortsByBothTest()
     {
         SeedGroups(30);
         using var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
@@ -3498,14 +3498,165 @@ public class EFCoreTests : IDisposable
     }
 
     /// <summary>
-    /// Paged, a key the database cannot sort leaves it paging in the base order: a pass holds the first rows of that order,
-    /// sorted in memory by both keys, and once every row is read they are in the order of both.
+    /// Paged, the database sorts the leading EF key over the whole table and memory the key after it among the rows read: a
+    /// pass holds the first rows of the first key's order, and a group cut by a pass is merged in the second key's order by
+    /// the next one, the current row following its record.
     /// </summary>
     [Test]
     public async Task AKeyInMemoryOnAPagedModelSortsTheRowsReadTest()
     {
+        SeedGroups(150);   // three groups of 50: the first pass cuts the first group
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        List<int> byBoth = IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenBy(a => a.Nome));
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        List<int> read = Ids(model);
+        model.SetCurrentRow(0);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read, Has.Count.LessThan(byBoth.Count), "paged");
+            Assert.That(read, Is.EquivalentTo(IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenBy(a => a.Id)).Take(read.Count)),
+                "the first rows of the first key's order");
+            Assert.That(read, Is.EqualTo(byBoth.Where(read.Contains)), "sorted by both keys");
+        });
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(read.Count, 60);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read[0], Is.Not.EqualTo(byBoth[0]), "the first group was cut");
+            Assert.That(Ids(model).Take(50), Is.EqualTo(byBoth.Take(50)), "the cut group merged");
+            Assert.That(model.GetCurrentItem()!.Id, Is.EqualTo(read[0]), "the current row follows its record");
+        });
+        await model.ReadAllDataAsync();
+        Assert.That(Ids(model), Is.EqualTo(byBoth));
+    }
+
+    /// <summary>A first key the database cannot sort sends every key to memory: a pass holds the first rows of the base order.</summary>
+    [Test]
+    public async Task AFirstKeyInMemoryOnAPagedModelSortsEveryKeyInMemoryTest()
+    {
+        SeedGroups(30);
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("NomeInMem", true), new("Cognome", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        List<int> read = Ids(model);
+        Assert.Multiple(() =>
+        {
+            Assert.That(read, Is.EquivalentTo(IdsInDatabase(q => q.OrderBy(a => a.Id)).Take(read.Count)), "the first rows of the base order");
+            Assert.That(read, Is.EqualTo(IdsInDatabase(q => q.OrderBy(a => a.Nome).ThenBy(a => a.Cognome)).Where(read.Contains)), "sorted by both keys");
+        });
+    }
+
+    /// <summary>The search on a first key the database sorts reads on past the rows read, though a later key is sorted in memory.</summary>
+    [Test]
+    public async Task TheSearchOnAFirstKeyInTheDatabaseReadsOnTest()
+    {
+        SeedGroups(150);
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        Assert.That(Enumerable.Range(0, model.GetCurrentRowCount()).Select(i => model.GetItem(i).Cognome), Has.All.EqualTo("C0"));
+        int found = await model.SearchOnSortedColumnAsync("C2");
+        Assert.That(found, Is.GreaterThanOrEqualTo(0));
+        Assert.That(model.GetItem(found).Cognome, Is.EqualTo("C2"));
+    }
+
+    /// <summary>
+    /// Under a key sorted in memory after an EF one, a reload that changes the EF key's value puts the row in its place by a new
+    /// query, so every row comes once; one that changes only the later key keeps the row's index.
+    /// </summary>
+    [Test]
+    public async Task AReloadUnderAMixedSortMovesTheRowOnTheDatabaseKeyOnlyTest()
+    {
+        SeedGroups(150);
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        int first = model.GetItem(0).Id;
+        SetInDatabase(first, a => a.Nome = "N999");
+        Assert.That(await model.ReloadItemAsync(0), Is.True);
+        Assert.That(model.GetItem(0).Id, Is.EqualTo(first), "the later key: the row keeps its index");
+        SetInDatabase(first, a => a.Cognome = "C1");
+        await model.ReloadItemAsync(0);
+        await model.ReadAllDataAsync();
+        Assert.That(Ids(model), Is.EqualTo(IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenBy(a => a.Nome))), "the database key: moved, once");
+    }
+
+    /// <summary>Under ReadAll memory sorts every key, so a reload that changes the first key's value keeps the row's index.</summary>
+    [Test]
+    public async Task AReloadUnderAMixedSortWithReadAllKeepsTheRowTest()
+    {
         SeedGroups(30);
         using var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            ReadAll = true,
+        };
+        model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
+        model.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome"), a => a.Nome);   // not pushed down
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        int first = model.GetItem(0).Id;
+        SetInDatabase(first, a => a.Cognome = "C1");
+        Assert.That(await model.ReloadItemAsync(0), Is.True);
+        Assert.That(model.GetItem(0).Id, Is.EqualTo(first));
+    }
+
+    /// <summary>
+    /// Paged, a key after those the database sorts orders only the rows read until the last one is read; a key the database
+    /// sorts never, nor any under ReadAll.
+    /// </summary>
+    [Test]
+    public async Task AKeyInMemoryIsSortedAmongTheRowsReadUntilTheEndTest()
+    {
+        SeedGroups(150);
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsSortedAmongRowsRead(model.GetSortedColumns(), "Cognome"), Is.False, "sorted by the database");
+            Assert.That(model.IsSortedAmongRowsRead(model.GetSortedColumns(), "NomeInMem"), Is.True);
+            Assert.That(model.IsSortedAmongRowsRead([new("NomeInMem", true), new("Cognome", true)], "Cognome"), Is.True, "before a sort: after a key in memory");
+            Assert.That(model.IsSortedAmongRowsRead([new("Cognome", true)], "NomeInMem"), Is.False, "not among the keys");
+        });
+        await model.ReadAllDataAsync();
+        Assert.That(model.IsSortedAmongRowsRead(model.GetSortedColumns(), "NomeInMem"), Is.False, "every row read");
+
+        using var readAll = new EFDataGridModel<MGADbContext, MGAAdesione>()
+        {
+            DbContextFactory = _dbCtxFactory,
+            BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
+            ItemKeyExpr = a => a.Id,
+            ReadAll = true,
+        };
+        readAll.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome"), a => a.Nome);
+        readAll.SetSortedColumns([new("NomeInMem", true)]);
+        Assert.That(readAll.IsSortedAmongRowsRead(readAll.GetSortedColumns(), "NomeInMem"), Is.False, "under ReadAll");
+    }
+
+    /// <summary>A sort changed on a paged model that has read every row reads them to the end again: no key is sorted among the rows read.</summary>
+    [Test]
+    public async Task AResortOfEveryRowReadKeepsTheEndTest()
+    {
+        SeedGroups(150);
+        using var model = NewMixedSortModel();
+        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", true)]);
+        await model.ReadAllDataAsync();
+        int all = model.GetDataView().Count;   // read, as a render does
+        model.SetSortedColumns([new("Cognome", false), new("NomeInMem", true)]);
+        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.GetDataView(), Has.Count.EqualTo(all));
+            Assert.That(model.AllDataRead(), Is.True);
+            Assert.That(model.IsSortedAmongRowsRead(model.GetSortedColumns(), "NomeInMem"), Is.False);
+        });
+    }
+
+    private EFDataGridModel<MGADbContext, MGAAdesione> NewMixedSortModel()
+    {
+        var model = new EFDataGridModel<MGADbContext, MGAAdesione>()
         {
             DbContextFactory = _dbCtxFactory,
             BaseQueryFn = (dbCtx, en) => dbCtx.MGAAdesione,
@@ -3514,18 +3665,14 @@ public class EFCoreTests : IDisposable
         };
         model.AddEFColumn("Cognome", new Column<MGAAdesione, string>("Cognome"), a => a.Cognome);
         model.AddColumn("NomeInMem", new Column<MGAAdesione, string>("Nome"), a => a.Nome);   // not pushed down
-        model.SetSortedColumns([new("Cognome", true), new("NomeInMem", false)]);
-        List<int> byBoth = IdsInDatabase(q => q.OrderBy(a => a.Cognome).ThenByDescending(a => a.Nome));
-        await ((IGridModel<MGAAdesione>)model).FetchRowsAsync(0, 10);
-        List<int> read = Ids(model);
-        Assert.Multiple(() =>
-        {
-            Assert.That(read, Has.Count.LessThan(byBoth.Count), "paged");
-            Assert.That(read, Is.EquivalentTo(IdsInDatabase(q => q.OrderBy(a => a.Id)).Take(read.Count)), "the first rows of the base order");
-            Assert.That(read, Is.EqualTo(byBoth.Where(read.Contains)), "sorted by both keys");
-        });
-        await model.ReadAllDataAsync();
-        Assert.That(Ids(model), Is.EqualTo(byBoth));
+        return model;
+    }
+
+    private void SetInDatabase(int id, Action<MGAAdesione> change)
+    {
+        using var dbCtx = _dbCtxFactory.CreateDbContext();
+        change(dbCtx.MGAAdesione.Single(a => a.Id == id));
+        dbCtx.SaveChanges();
     }
 
     /// <summary>

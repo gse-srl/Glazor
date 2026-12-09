@@ -169,7 +169,7 @@ public class FilterDialogRenderTests
         Assert.Multiple(() =>
         {
             Assert.That(valid, Is.False);
-            Assert.That(cut.FindAll(".validation-message"), Is.Not.Empty);
+            Assert.That(cut.FindAll(".validation-message:not([hidden])"), Is.Not.Empty);
         });
     }
 
@@ -194,9 +194,9 @@ public class FilterDialogRenderTests
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "3" });
         await cut.InvokeAsync(() => cut.Instance.Validate());
         cut.Render();
-        Assert.That(cut.FindAll(".validation-message"), Is.Not.Empty, "the range refused");
+        Assert.That(cut.FindAll(".validation-message:not([hidden])"), Is.Not.Empty, "the range refused");
         await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "1" });
-        Assert.That(cut.FindAll(".validation-message"), Is.Empty);
+        Assert.That(cut.FindAll(".validation-message:not([hidden])"), Is.Empty);
     }
 
     /// <summary>
@@ -227,7 +227,7 @@ public class FilterDialogRenderTests
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2.5" });
         await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "20" });
-        Assert.That(cut.FindAll(".validation-message"), Has.Count.EqualTo(1), "the To message, no range one");
+        Assert.That(cut.FindAll(".validation-message:not([hidden])"), Has.Count.EqualTo(1), "the To message, no range one");
     }
     /// <summary>
     /// A box that could not be read, read again at the value it kept, raises no field change: the range is checked all the same,
@@ -243,6 +243,6 @@ public class FilterDialogRenderTests
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2.5" });
         await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "20" });
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
-        Assert.That(cut.FindAll(".validation-message"), Has.Count.EqualTo(1), "the range message, From 20 over To 10");
+        Assert.That(cut.FindAll(".validation-message:not([hidden])"), Has.Count.EqualTo(1), "the range message, From 20 over To 10");
     }
 }

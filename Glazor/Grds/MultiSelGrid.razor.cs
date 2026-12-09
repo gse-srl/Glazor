@@ -758,6 +758,11 @@ public partial class MultiSelGrid<TGridItem> : IGrigliaria<TGridItem>, IHandleEv
             return _dataModel != null && _dataModel.IsMultiSortable();
         }
 
+        public bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName)
+        {
+            return _dataModel != null && _dataModel.IsSortedAmongRowsRead(keys, columnName);
+        }
+
         public void SwapRows(int row1, int row2)
         {
             _orderedModel.RequireNotNull().SwapRows(row1, row2);

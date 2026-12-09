@@ -325,7 +325,7 @@ order they run:
 
 | Member | Runs | Use it to |
 | --- | --- | --- |
-| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs` and `SortedColumns`, every sort key in order. Composes the pushed-down filters, through `FilterQueryable`, the sort and the `Skip`/`Take`. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
+| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs` and `SortedColumns`, every sort key in order. Composes the pushed-down filters, through `FilterQueryable`, the keys the database sorts and the `Skip`/`Take`. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
 | `FilterQueryable(dbContext, query, filterDefs)` | Inside `CompleteQueryable`, before the sort; also in a single-row `ReloadItemAsync`, which decides with it whether the row still passes the filters. | Change how filters are translated, or which rows a filter admits: the reload then agrees with the paged query, and the paging offset stays right. Call `base` for the filters you leave to their definitions. |
 | `RefineQueryBeforeExec(dbContext, singleItemReload, query)` | Inside `CompleteQueryable`, after filters and sort, before paging; also before a single-row `ReloadItemAsync`; and once after each `ForceReload`, on the base query, unfiltered and never run, to read its order. | Add `Include`s, a projection, or drop heavy columns that must stay queryable for a `WHERE` but need not be fetched. |
 | `RefineItemAsync(dbContext, item, phase, ct)` | Per row: `BeforeFiltering` for every row the query returned, `AfterFiltering` for the rows that survived the in-memory filters, `SingleItemReload` on a re-read. | Load what in-memory filters need (`BeforeFiltering`, keep it cheap), or trim what will be held and spilled (`AfterFiltering`, and `SingleItemReload`, whose row is stored as it returns it, but for what the in-memory filters read). |
@@ -422,9 +422,13 @@ remove it.
 model a filter still tests every row, as it is read: the model queries again until enough rows pass, so a filter that
 admits few rows costs many queries. A sort covers only the rows read so far, sorted again as each window arrives, so
 rows already on screen can move while the user pages; setting such a sort logs a warning. `EFProperty` pushes the
-work into SQL, over the whole table. Under a sort by several columns the database sorts only when every key is an
-`EFProperty` column, since paging by offset cannot split an order between it and memory: one `Property` key sorts them
-all in memory.
+work into SQL, over the whole table. Under a sort by several columns on a paged model the database sorts the leading
+`EFProperty` keys, up to the first `Property` one, over the whole table, and memory sorts the rows read by every key, so
+the later keys order only rows the database leaves equal on those, among the rows read: a group of equal values a page
+cuts takes its order as the next page completes it. A `Property` first key, or any under `ReadAll`, sorts them all in
+memory. Memory compares the database's keys again, so where its order differs from the database's, a collation of its
+own or an enum stored as its name, the rows read show memory's. The header shows the arrow of a key memory sorts hollow until
+the last row is read.
 
 **Reload after a column changes what it reads.** A sorted or filtered column whose `EFProperty` changes, as one the page
 switches from `r => r.Name` to `r => r.Code`, or one whose lambda reads state that changes, as `_lang == "it" ? r.NameIt :
@@ -596,7 +600,7 @@ own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent
   folder below it, the next render reading every page of their children: a query per folder, so mind it over a large tree; -1 expands the
   whole tree, every root read. `CollapseAllAsync(rowIndex)` closes them, -1 all, but for the folder zoomed on, which stays expanded. `ZoomInAsync()` shows the current folder
   as the only root, expanded, at level 0, or on a leaf the folder it is in, unless that one is zoomed on already;
-  `ZoomOutAsync(levels)` climbs back, all the way with 0. `GetZoomedItem()` is the folder zoomed on and `GetZoomLevel()`
+  `ZoomOutAsync(levels)` climbs back, all the way with 0; the folder it climbs to shows expanded, as any folder zoomed on does. `GetZoomedItem()` is the folder zoomed on and `GetZoomLevel()`
   its depth, 1 for a root; null and 0 when not zoomed, for a page to show where the zoom is; `GetZoomPath()` gives the
   folders from the root down to it, as the last build found them, and `CanZoomIn()` whether `ZoomInAsync()` can act:
   false on a root leaf, or when the folder it would show is shown already. A zoom on a folder gone moves to its parent at

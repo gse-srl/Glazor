@@ -98,7 +98,7 @@ with the zoom bar above.
 
 ## Requirements
 
-- .NET 10
+- .NET 10 or .NET 11
 - A Blazor Server project interactive from the root, with the render mode on `HeadOutlet` and `Routes` in `App.razor`.
   **`EFDataGridModel` is server-only**: it fetches rows during rendering and blocks the circuit while it waits, and
   blocking waits are not available on the single-threaded WebAssembly runtime. The in-memory models and the UI

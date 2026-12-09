@@ -219,6 +219,12 @@
   <data name="SortKeyDescending" xml:space="preserve">
     <value>Ordinamento {0}, decrescente</value>
   </data>
+  <data name="SortedAmongRowsRead" xml:space="preserve">
+    <value>Ordinato tra le righe lette finora</value>
+  </data>
+  <data name="SortsAmongRowsRead" xml:space="preserve">
+    <value>Ordina solo le righe lette finora</value>
+  </data>
   <data name="ShowRow" xml:space="preserve">
     <value>Mostra la riga con tutte le colonne</value>
   </data>

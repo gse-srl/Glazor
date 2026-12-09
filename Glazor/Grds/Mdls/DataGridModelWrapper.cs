@@ -55,4 +55,7 @@ public class DataGridModelWrapper<TGridItem> : GridModelWrapper<TGridItem>, IDat
 
     /// <inheritdoc/>
     public virtual bool IsMultiSortable() => _dataGridModel.IsMultiSortable();
+
+    /// <inheritdoc/>
+    public virtual bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName) => _dataGridModel.IsSortedAmongRowsRead(keys, columnName);
 }

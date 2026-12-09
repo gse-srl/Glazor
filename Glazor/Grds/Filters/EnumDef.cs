@@ -142,10 +142,8 @@ public class EnumDef : ASetDef<EnumDef, Enum>
     {
         Serialized ser = JsonSerializer.Deserialize<Serialized>(ref reader, options).RequireNotNull();
         // the factory reading this definition, however the host attached it: its allow-list applies here too
-        Type enumType = FilterDefFactory.Reading.ResolveEnumType(ser.EnumType);
+        Type enumType = FilterDefFactory.ResolvePersistedEnumType(ser.EnumType);
         Type etype = Nullable.GetUnderlyingType(enumType) ?? enumType;
-        if (!etype.IsEnum)
-            throw new JsonException($"Not an enum: {ser.EnumType}");
         // into this very instance, so that a subclass comes back as itself
         SetEnumType(enumType);
         IncludeNull = ser.IncludeNull;

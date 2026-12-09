@@ -433,8 +433,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         public required IReadOnlyDictionary<string, AFilterDef> FilterDefs { get; init; }
 
         /// <summary>
-        /// The columns sorted by, the first deciding; the database sorts them when every one is an <c>EFProperty</c> column, and
-        /// otherwise they are sorted in memory. Empty for none.
+        /// The columns sorted by, the first deciding; on a paged read the database sorts the leading <c>EFProperty</c> ones, up
+        /// to the first that is not, and, when one is not, memory sorts the rows read by all of them. Empty for none.
         /// </summary>
         public IReadOnlyList<SortedColumn> SortedColumns { get; init; } = [];
     }
@@ -448,8 +448,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     {
         (bool readAll, int rowIndex, int requestedCount) = (request.ReadAll, request.RowIndex, request.RequestedCount);
         IReadOnlyList<SortedColumn> keys = request.SortedColumns;
-        bool sortsInDatabase = SortsInDatabase(keys);
-        if (!readAll && !sortsInDatabase)
+        int inDatabase = KeysSortedInDatabase(keys);
+        if (!readAll && inDatabase == 0)
         {
             // Paging by offset needs a total order; done before the filters, whose Where would hide the host's OrderBy from ThenBy
             if (typeof(IOrderedQueryable<TGridItem>).IsAssignableFrom(query.Expression.Type))
@@ -461,11 +461,11 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             // ordered before a projection from another type: left as it is
         }
         query = FilterQueryable(dbContext, query, request.FilterDefs);
-        if (sortsInDatabase)
+        if (inDatabase > 0)
         {
             if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Sorting data on db: {colNames}", string.Join(", ", keys.Select(k => k.Name)));
-            query = ItemKey.OrderBy(query, [.. keys.Select(k => (GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!, k.Asc))]);
+                logger.LogDebug("Sorting data on db: {colNames}", string.Join(", ", keys.Take(inDatabase).Select(k => k.Name)));
+            query = ItemKey.OrderBy(query, [.. keys.Take(inDatabase).Select(k => (GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!, k.Asc))]);
         }
         query = RefineQueryBeforeExec(dbContext, false, query);
         if (!readAll)
@@ -657,19 +657,26 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         }
     }
 
-    // The database sorts only when it can sort every key: paging by offset cannot split an order between it and memory
-    private bool SortsInDatabase(IReadOnlyList<SortedColumn> keys) =>
-        keys.Count > 0 && keys.All(k => GetColumnInfo(GetColumnIndex(k.Name)).QueryPushDownEnabled);
+    // The leading keys the database sorts, up to the first it cannot; memory sorts by every key, which moves rows only among
+    // those the database leaves equal on these
+    private int KeysSortedInDatabase(IReadOnlyList<SortedColumn> keys)
+    {
+        int count = 0;
+        while (count < keys.Count && GetColumnInfo(GetColumnIndex(keys[count].Name)).QueryPushDownEnabled)
+            count++;
+        // Under ReadAll memory sorts every row by every key: the database's order would only make a reload read them all again
+        return ReadAll && count < keys.Count ? 0 : count;
+    }
 
-    private bool SortsInMemory() => _sort.Count > 0 && !SortsInDatabase(_sort);
+    private bool SortsInMemory() => KeysSortedInDatabase(_sort) < _sort.Count;
+
+    private bool SortsFirstKeyInMemory() => _sort.Count > 0 && KeysSortedInDatabase(_sort) == 0;
 
     /// <summary>
-    /// Sorts the specified list of items in memory according to the current sort column and direction, if query
-    /// pushdown is not enabled for the column.
+    /// Sorts the specified list of items in memory by every sort key, then the key, when the database does not sort them all.
     /// </summary>
-    /// <remarks>Sorting is performed only if a sort column is specified and query pushdown is disabled for
-    /// that column. The sort order and column are determined by the current grid state. The operation modifies the
-    /// input list directly.</remarks>
+    /// <remarks>Over rows the database ordered by the leading keys it sorts, only rows equal on those move. The operation
+    /// modifies the input list directly.</remarks>
     /// <param name="pocos">The list of items to be sorted in place. Must not be null.</param>
     protected void SortInMemory(ISortableList<TGridItem> pocos)
     {
@@ -878,7 +885,9 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     public IReadOnlyList<SortedColumn> GetSortedColumns() => _sort;
 
     /// <inheritdoc/>
-    /// <remarks>The database sorts when every column is an <c>EFProperty</c> one; any other sorts them all in memory.</remarks>
+    /// <remarks>Paged, the database sorts the leading <c>EFProperty</c> columns, up to the first that is not, over the whole
+    /// table, and the rest are sorted in memory, among the rows read; under <see cref="ReadAll"/> one that is not sorts them
+    /// all in memory.</remarks>
     public void SetSortedColumns(IEnumerable<SortedColumn> columns)
     {
         IReadOnlyList<SortedColumn> keys = [.. columns];
@@ -890,12 +899,28 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         _memento ??= CreateRestorePoint();   // under the current order: it may have to fetch the current row
         _sort = keys;
         if (!ReadAll && SortsInMemory())
-            logger.LogWarning("Sorting {colNames} in memory: only the rows read so far are sorted, and they are sorted again as more are read. Give each sorted column an EFProperty expression, or set ReadAll", string.Join(", ", keys.Select(k => k.Name)));
+            logger.LogWarning("Sorting {colNames} in memory: only the rows read so far are sorted by them, and they are sorted again as more are read. Give each sorted column an EFProperty expression, or set ReadAll", string.Join(", ", keys.Skip(KeysSortedInDatabase(keys)).Select(k => k.Name)));
         ForceReload(true);
     }
 
     /// <inheritdoc/>
     public bool IsMultiSortable() => true;
+
+    /// <inheritdoc/>
+    /// <remarks>A key after those the database sorts, until the last row is read; never under <see cref="ReadAll"/>.</remarks>
+    /// <exception cref="ArgumentException">A key names no column of the model.</exception>
+    public bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName)
+    {
+        foreach (SortedColumn key in keys)
+        {
+            if (GetColumnIndex(key.Name) < 0)
+                throw new ArgumentException($"Column not found: {key.Name}", nameof(keys));
+        }
+        if (ReadAll || _allDataRead)
+            return false;
+        int pos = keys.ToList().FindIndex(k => k.Name == columnName);
+        return pos >= 0 && pos >= KeysSortedInDatabase(keys);
+    }
 
     /// <inheritdoc/>
     public async ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default)
@@ -919,8 +944,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         {
             var data = GetDataView();
             int res = PocoColumnComparer.BinarySearch(data, this, colIdx, value, asc, comparator);
-            // ~res is the insertion point: before a loaded row means final; a sort in memory covers only the rows read
-            if (res >= 0 || ~res < data.Count || _allDataRead || SortsInMemory())
+            // ~res is the insertion point: before a loaded row means final; a first key sorted in memory covers only the rows read
+            if (res >= 0 || ~res < data.Count || _allDataRead || SortsFirstKeyInMemory())
                 return res;
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Fetching rows because of incomplete search {size}. ", data.Count);
@@ -1080,16 +1105,16 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     private protected virtual bool ShownDespiteTheFilter(TGridItem item) => false;
 
     /// <summary>
-    /// The values the database pages by: the sort when the database sorts every key, or else the base query's own order, then
-    /// the key.
+    /// The values the database pages by: the keys it sorts, or else the base query's own order, then the key.
     /// </summary>
     /// <returns>null when the base query's order reads more than the row's own members, so that any change may move the row.</returns>
     private protected async ValueTask<object?[]?> PagingOrderValuesAsync(TGridItem item, CancellationToken ct = default)
     {
         List<object?> values = new(_sort.Count + 2);
-        if (SortsInDatabase(_sort))
+        int inDatabase = KeysSortedInDatabase(_sort);
+        if (inDatabase > 0)
         {
-            foreach (SortedColumn key in _sort)
+            foreach (SortedColumn key in _sort.Take(inDatabase))
                 values.Add(GetColumnInfo(GetColumnIndex(key.Name)).Property.GetterFunc(item));
         }
         else
@@ -1139,11 +1164,13 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             FetchPocos(_currentRow, 1);   // the current row may lie past the loaded window; its key is what finds it again
         int size = _pocos == null ? -1 : _pocos.Count;
         object? currentPK = _currentRow >= 0 && _currentRow < size ? GetItemKeyFn().Invoke(_pocos![_currentRow]) : null;
-        return new RestorePoint(size, _currentRow, currentPK);
+        // one row more when every row is read, so that the reload finds the end again
+        return new RestorePoint(_allDataRead && size >= 0 ? size + 1 : size, _currentRow, currentPK);
     }
 
     /// <summary>What a reload reads back to and restores.</summary>
-    /// <param name="Size">The rows read; -1 when none were.</param>
+    /// <param name="Size">The rows a reload reads back to: those read, and one more when every row was, so that it finds the
+    /// end again; -1 when none were.</param>
     /// <param name="CurrentRow">The index of the current row.</param>
     /// <param name="CurrentPK">The key of the current row; null when there was none.</param>
     protected internal readonly record struct RestorePoint(int Size, int CurrentRow, object? CurrentPK)

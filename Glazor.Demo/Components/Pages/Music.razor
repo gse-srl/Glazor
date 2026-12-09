@@ -4,15 +4,14 @@
 
 <PageTitle>Glazor demo - EF folder tree</PageTitle>
 <h1>Treegliaria over an EFFolderModel</h1>
-<p>The 275 artists of the Chinook database, in SQLite, read 50 at a time as you page; an artist's albums and an album's tracks are
-    read the first time you expand it, 25 at a time, and kept: expand the "More…" row below them for the next 25. "All genres" is
-    a folder of the page's own, which no table holds, over the genres and their tracks. The Name column draws the tree, named by
-    <code>TreeColumn</code>, and <code>TreeCellTemplate</code> its labels, folders in bold, as a link that opens or closes them.
-    Sort by name and the database sorts every level it pages; a filter keeps a folder shown while something read below it
-    matches: expand an album or two, then filter the name.
-    <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> and <kbd>↑</kbd> expand and collapse everything below the current row;
-    <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> zooms in on it and <kbd>←</kbd> zooms back out,
-    as the buttons and the path in the bar above the header do.</p>
+<p>The 275 artists of the Chinook database, in SQLite, as a tree of artists, albums and tracks read from the database as
+    you go: the artists 50 at a time, and an artist's albums or an album's tracks 25 at a time when you first expand it, with
+    a "More…" row for the next ones. "All genres" is a folder the page makes up, over the genres and their tracks. Folders
+    are bold links that open and close (<code>TreeCellTemplate</code>).</p>
+<p>Try: sort by Name, and the database sorts each level. Expand an album or two, then filter Name: a folder stays while
+    something read below it matches. <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>↓</kbd> and <kbd>↑</kbd> expand and collapse
+    everything below the current row; <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>→</kbd> zooms in on it and <kbd>←</kbd> zooms
+    back out, as the bar above the header does.</p>
 
 <Treegliaria TGridItem="MusicNode" Model="_model" Spinner="@Gui.Spinner" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true" ReloadEnabled="true" Layoutable="true"
              TreeColumn="Name"

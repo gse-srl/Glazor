@@ -120,17 +120,29 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
     protected virtual Type GetDefType(string defType) => Type.GetType(defType, true)!;
 
     /// <summary>
-    /// The enum type a persisted <see cref="EnumDef"/> names, resolved as <see cref="GetDefType"/> resolves a definition's type:
-    /// the name comes from the store, so an allow-list belongs here too.
+    /// The enum type a persisted <see cref="EnumDef"/> names, or a definition that calls <see cref="ResolvePersistedEnumType"/>,
+    /// resolved as <see cref="GetDefType"/> resolves a definition's type: the name comes from the store, so an allow-list belongs
+    /// here too.
     /// </summary>
     protected virtual Type GetEnumType(string enumType) => Type.GetType(enumType, true)!;
 
-    internal Type ResolveEnumType(string enumType) => GetEnumType(CheckTypeName(enumType));
+    /// <summary>
+    /// The enum type a persisted filter names, as <see cref="TypeName"/> wrote it, resolved by <see cref="GetEnumType"/> of the
+    /// factory reading the filter, so that its allow-list applies: a definition of the host's own that persists an enum's type
+    /// resolves it here, in its <c>Read</c>. Outside a read the factory is <see cref="Default"/>. A nullable enum's name gives
+    /// the nullable type.
+    /// </summary>
+    /// <exception cref="JsonException">The name is not a type name, or the type is not an enum.</exception>
+    public static Type ResolvePersistedEnumType(string enumType)
+    {
+        Type type = (_reading ?? Default).GetEnumType(CheckTypeName(enumType));
+        if (!(Nullable.GetUnderlyingType(type) ?? type).IsEnum)
+            throw new JsonException($"Not an enum: {enumType}");
+        return type;
+    }
 
     // A converter on a property is not in the options, so a definition reads which factory is reading it here
     [ThreadStatic] private static FilterDefFactory? _reading;
-
-    internal static FilterDefFactory Reading => _reading ?? Default;
 
     // The parser's default of 20 nodes refuses names TypeName writes for a definition over a few generic or nullable types
     private static readonly System.Reflection.Metadata.TypeNameParseOptions typeNameOptions = new() { MaxNodes = 200 };

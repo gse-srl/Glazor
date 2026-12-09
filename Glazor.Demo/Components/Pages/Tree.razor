@@ -3,8 +3,9 @@
 
 <PageTitle>Glazor demo - Treegliaria</PageTitle>
 <h1>Treegliaria</h1>
-<p>Regions, countries and cities, over more columns than fit. The model holds a flat list; an expander click rebuilds
-    it without the collapsed node's descendants, as the docs describe. Ctrl+Space toggles the current node.</p>
+<p>Regions, countries and cities held in memory, with more columns than fit. The page rebuilds the model's flat list each
+    time a node opens or closes.</p>
+<p>Try: click an expander, or press Ctrl+Space to open or close the current node.</p>
 
 <Treegliaria TGridItem="PlaceNode" Model="_tree" Spinner="@Gui.Spinner" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true"
              VertResizer="@(GridVertResizers.RowHeight("flex: 1 1 0; min-height: 12rem;", 4, 60))"

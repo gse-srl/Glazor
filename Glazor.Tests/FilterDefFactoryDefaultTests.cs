@@ -122,6 +122,27 @@ public class FilterDefFactoryDefaultTests
             Does.Contain("Enum type not allowed"), "a factory given as a property's converter");
     }
 
+    /// <summary>
+    /// A definition of the host's own resolves a persisted enum type as <see cref="EnumDef"/> does, so the allow-list covers it.
+    /// </summary>
+    [Test]
+    public void ResolvePersistedEnumTypeGoesThroughTheFactoryTest()
+    {
+        Assert.That(FilterDefFactory.ResolvePersistedEnumType(FilterDefFactory.TypeName(typeof(Status?))), Is.EqualTo(typeof(Status?)));
+        Assert.That(Assert.Throws<JsonException>(() => FilterDefFactory.ResolvePersistedEnumType("System.String"))!.Message, Does.Contain("Not an enum"));
+        FilterDefFactory original = FilterDefFactory.Default;
+        try
+        {
+            FilterDefFactory.Default = new NoEnumsFactory();
+            Assert.That(Assert.Throws<JsonException>(() => FilterDefFactory.ResolvePersistedEnumType(FilterDefFactory.TypeName(typeof(Status))))!.Message,
+                Does.Contain("Enum type not allowed"));
+        }
+        finally
+        {
+            FilterDefFactory.Default = original;
+        }
+    }
+
     private sealed record SavedFilter([property: System.Text.Json.Serialization.JsonConverter(typeof(NoEnumsFactory))] AFilterDef Filter);
 
     /// <summary>

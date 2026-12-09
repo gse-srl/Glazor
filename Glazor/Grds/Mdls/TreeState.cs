@@ -17,7 +17,15 @@ public sealed record NodePath(IReadOnlyList<object> Keys)
 
     /// <summary>The keys of the nodes on the path, the root's first and the node's own last.</summary>
     // Setting the keys, with a with expression too, drops the cached text
-    public IReadOnlyList<object> Keys { get => _keys; init { _keys = value ?? throw new ArgumentNullException(nameof(Keys)); _text = null; } }
+    public IReadOnlyList<object> Keys
+    {
+        get => _keys;
+        init
+        {
+            _keys = value ?? throw new ArgumentNullException(nameof(Keys));
+            _text = null;
+        }
+    }
 
     private string Text => _text ??= JsonSerializer.Serialize(Keys);
 

@@ -55,6 +55,8 @@
     /* Icons: an SVG mask filled with the element's colour. A theme may swap a shape; a size is the element's. */
     --glazor-icon-sort-asc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 12L8 4l6 8z'/%3E%3C/svg%3E");
     --glazor-icon-sort-desc: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2 4h12l-6 8z'/%3E%3C/svg%3E");
+    --glazor-icon-sort-asc-among-rows-read: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.8 11.2L8 4.3l5.2 6.9z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
+    --glazor-icon-sort-desc-among-rows-read: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M2.8 4.8h10.4L8 11.7z' fill='none' stroke='black' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E");
     --glazor-icon-filter: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2h14L9.5 8.5V14l-3-1.5v-4z'/%3E%3C/svg%3E");
     --glazor-icon-layout: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M1 2h6v3H1zM9 2h6v3H9zM1 6.5h6v3H1zM9 6.5h6v3H9zM1 11h6v3H1zM9 11h6v3H9z'/%3E%3C/svg%3E");
     --glazor-icon-chevron-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M12 1L4 8l8 7z'/%3E%3C/svg%3E");
@@ -112,6 +114,13 @@
     --icon: var(--glazor-icon-sort-desc);
     width: 14px;
     height: 10px;
+}
+/* a key that orders only the rows read so far, on a paged model: hollow */
+.glazor.icon.sort-asc.among-rows-read {
+    --icon: var(--glazor-icon-sort-asc-among-rows-read);
+}
+.glazor.icon.sort-desc.among-rows-read {
+    --icon: var(--glazor-icon-sort-desc-among-rows-read);
 }
 /* a column's place among the sort keys, beside its arrow when there are more than one. Raised by an offset, as
    vertical-align: super would make the header taller; an inline-block, which the sort link's underline does not reach */

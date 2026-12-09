@@ -2,6 +2,31 @@
 
 What changed in each release of `Glazor` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
 
+## 1.1.4 (2026-12-09)
+
+### Added
+
+- A sort key that orders only the rows read so far shows its arrow hollow in the header, with a title saying so: on a paged
+  `EFDataGridModel`, a key the database does not sort, until the last row is read. Before a sort, the header's title and the
+  column menu's hollow arrows say which sorts would do so. `IDataGridModel.IsSortedAmongRowsRead` says it for any keys,
+  false by default.
+- `FilterDefFactory.ResolvePersistedEnumType` resolves an enum's persisted type name through `GetEnumType` of the factory
+  reading the filter, so a definition of the host's own that persists one is covered by the host's allow-list, as `EnumDef` is.
+- .NET 11 hosts are supported: the packages still target `net10.0`, and the tests run on .NET 10 and on .NET 11 with EF Core 11.
+
+### Changed
+
+- Under a sort by several columns a paged `EFDataGridModel` has the database sort the leading `EFProperty` keys, over the
+  whole table, when a later key is not one; memory sorts the rows read by every key. Before, one key the database could not
+  sort sent every key to memory.
+
+### Fixed
+
+- A paged `EFDataGridModel` that has read every row still knows it after a sort change, a reload or the same filters applied
+  again: the header no longer draws a key's arrow hollow, nor `aria-rowcount` as unknown, over rows all read.
+- `Glazor.EntityFrameworkCore` takes MessagePack below 4.0: MessagePack 4 changed the API the spill to disk uses, so a host
+  that resolved it failed at the first spill; it now gets warning NU1608 at restore.
+
 ## 1.1.3 (2026-12-04)
 
 ### Added

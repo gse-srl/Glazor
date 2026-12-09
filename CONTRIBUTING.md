@@ -4,7 +4,7 @@ Issues and pull requests are welcome. For a security problem, see [SECURITY.md](
 
 ## Build and test
 
-You need the .NET 10 SDK, and Node.js for the JavaScript tests.
+You need the .NET 10 and .NET 11 SDKs, since the tests run on both, and Node.js for the JavaScript tests.
 
 ```bash
 dotnet build Glazor.slnx

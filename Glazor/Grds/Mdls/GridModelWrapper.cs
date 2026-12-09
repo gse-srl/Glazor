@@ -27,8 +27,16 @@ public class GridModelWrapper<TGridItem> : IGridModel<TGridItem>
     /// <inheritdoc/>
     public event OnModelChangedEventHandler? OnModelChanged
     {
-        add { _gridModel.OnModelChanged += value; _onModelChanged += value; }
-        remove { _gridModel.OnModelChanged -= value; _onModelChanged -= value; }
+        add
+        {
+            _gridModel.OnModelChanged += value;
+            _onModelChanged += value;
+        }
+        remove
+        {
+            _gridModel.OnModelChanged -= value;
+            _onModelChanged -= value;
+        }
     }
 
     /// <summary>

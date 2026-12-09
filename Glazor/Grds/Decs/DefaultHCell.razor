@@ -98,25 +98,35 @@
             bool multi = dgModel.IsMultiSortable();
             bool frozen = dgModel.IsCurrentRowFrozen();
             bool alone = keys.Count == 1 && pos == 0;
+            bool amongRowsRead = pos >= 0 && dgModel.IsSortedAmongRowsRead(keys, colName);
+            @* before a sort: by the column alone, as a click or Sort ascending or descending, or after the keys, as Then sort *@
+            bool aloneAmongRowsRead = dgModel.IsSortedAmongRowsRead([new(colName, true)], colName);
+            bool thenAmongRowsRead = multi && dgModel.IsSortedAmongRowsRead(ThenSort(keys, colName, true), colName);
+            string? aloneTitle = aloneAmongRowsRead ? Texts.Get(TextKeys.SortsAmongRowsRead) : null;
+            string? thenTitle = thenAmongRowsRead ? Texts.Get(TextKeys.SortsAmongRowsRead) : null;
+            string? sortTitle = amongRowsRead ? Texts.Get(TextKeys.SortedAmongRowsRead) : ClickedSort(keys, colName).Count > 0 ? aloneTitle : null;
             RenderFragment sortContent =
                 @<text>
                     @hcontent
                     @if (pos >= 0) {
-                        <span class="glazor icon accent @(keys[pos].Asc ? "sort-asc" : "sort-desc")" aria-hidden="true"></span>
+                        <span class="glazor icon accent @(keys[pos].Asc ? "sort-asc" : "sort-desc") @(amongRowsRead ? "among-rows-read" : "")" aria-hidden="true"></span>
                         @if (keys.Count > 1) {
                             <span class="glazor sort-rank" aria-hidden="true">@(pos + 1)</span>
                         }
                         @if (pos > 0) {   @* aria-sort marks the first key only *@
                             <span class="glazor visually-hidden">@string.Format(Texts.Get(keys[pos].Asc ? TextKeys.SortKeyAscending : TextKeys.SortKeyDescending), pos + 1)</span>
                         }
+                        @if (amongRowsRead) {
+                            <span class="glazor visually-hidden">@sortTitle</span>
+                        }
                     }
                 </text>;
             @* a link of its own rather than an Anchor, whose OnClick does not carry Shift *@
             @if (frozen) {
-                <a role="link" aria-disabled="true" class="glazor disabled sort">@sortContent</a>
+                <a role="link" aria-disabled="true" class="glazor disabled sort" title="@sortTitle">@sortContent</a>
             }
             else {
-                <a href="#" class="glazor enabled sort" @onclick:preventDefault @onclick="@(async (MouseEventArgs e) =>
+                <a href="#" class="glazor enabled sort" title="@sortTitle" @onclick:preventDefault @onclick="@(async (MouseEventArgs e) =>
                     {
                         dgModel.SetSortedColumns(e.ShiftKey && multi ? ShiftClickedSort(keys, colName) : ClickedSort(keys, colName));
                         await Param.Grid.RepaintAsync();
@@ -124,38 +134,38 @@
             }
             if (columnPopupFragments.Any())
                 columnPopupFragments.Add(null);  // separator
-            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && keys[0].Asc)" OnClick="@(async () =>
+            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && keys[0].Asc)" Title="@aloneTitle" OnClick="@(async () =>
                 {
                     await _columnPopup!.CloseAsync();
                     dgModel.SetSortedColumns([new(colName, true)]);
                     await Param.Grid.RepaintAsync();
                 })">
-                @Texts.Get(TextKeys.SortAscending) <span class="glazor icon accent sort-asc" aria-hidden="true"></span>
+                @Texts.Get(TextKeys.SortAscending) <span class="glazor icon accent sort-asc @(aloneAmongRowsRead ? "among-rows-read" : "")" aria-hidden="true"></span>
                 </Anchor>);
-            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && !keys[0].Asc)" OnClick="@(async () =>
+            columnPopupFragments.Add(@<Anchor Disabled="@(frozen || alone && !keys[0].Asc)" Title="@aloneTitle" OnClick="@(async () =>
                 {
                     await _columnPopup!.CloseAsync();
                     dgModel.SetSortedColumns([new(colName, false)]);
                     await Param.Grid.RepaintAsync();
                 })">
-                @Texts.Get(TextKeys.SortDescending) <span class="glazor icon accent sort-desc" aria-hidden="true"></span>
+                @Texts.Get(TextKeys.SortDescending) <span class="glazor icon accent sort-desc @(aloneAmongRowsRead ? "among-rows-read" : "")" aria-hidden="true"></span>
                 </Anchor>);
             @if (multi && pos != 0 && keys.Any(k => k.Name != colName)) {   @* after the keys there are, the first excepted *@
-                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && keys[pos].Asc)" OnClick="@(async () =>
+                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && keys[pos].Asc)" Title="@thenTitle" OnClick="@(async () =>
                     {
                         await _columnPopup!.CloseAsync();
                         dgModel.SetSortedColumns(ThenSort(keys, colName, true));
                         await Param.Grid.RepaintAsync();
                     })">
-                    @Texts.Get(TextKeys.ThenSortAscending) <span class="glazor icon accent sort-asc" aria-hidden="true"></span>
+                    @Texts.Get(TextKeys.ThenSortAscending) <span class="glazor icon accent sort-asc @(thenAmongRowsRead ? "among-rows-read" : "")" aria-hidden="true"></span>
                     </Anchor>);
-                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && !keys[pos].Asc)" OnClick="@(async () =>
+                columnPopupFragments.Add(@<Anchor Disabled="@(frozen || pos > 0 && !keys[pos].Asc)" Title="@thenTitle" OnClick="@(async () =>
                     {
                         await _columnPopup!.CloseAsync();
                         dgModel.SetSortedColumns(ThenSort(keys, colName, false));
                         await Param.Grid.RepaintAsync();
                     })">
-                    @Texts.Get(TextKeys.ThenSortDescending) <span class="glazor icon accent sort-desc" aria-hidden="true"></span>
+                    @Texts.Get(TextKeys.ThenSortDescending) <span class="glazor icon accent sort-desc @(thenAmongRowsRead ? "among-rows-read" : "")" aria-hidden="true"></span>
                     </Anchor>);
             }
             @if (multi && pos >= 0 && keys.Count > 1) {

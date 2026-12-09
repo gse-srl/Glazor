@@ -40,6 +40,17 @@ public interface IDataGridModel<TGridItem> : IGridModel<TGridItem>
     bool IsMultiSortable() => false;
 
     /// <summary>
+    /// Whether, sorted by <paramref name="keys"/>, the column would be a key that orders only the rows read so far, not the
+    /// whole table: on a paged model, a key sorted in memory until every row is read. The header asks it with the keys there
+    /// are, to draw the arrow hollow, and with those a click or a menu entry would set, to warn before. False unless the model
+    /// says so.
+    /// </summary>
+    /// <param name="keys">The keys there are, or those a sort would set, which need not be the model's sort; each names a column
+    /// of the model, and a model may throw for one that does not, as <see cref="SetSortedColumns"/> does.</param>
+    /// <param name="columnName">The column asked about; false when it is not among the keys.</param>
+    bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName) => false;
+
+    /// <summary>
     /// Searches for the given value in the currently sorted column.
     /// </summary>
     /// <param name="value">The value to search for.</param>

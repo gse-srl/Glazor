@@ -792,7 +792,9 @@ on first render:
 > persist, matched on the name as a string, as `FilterDefFactory.TypeName` writes it. Do not resolve the name and then compare
 > the `Type`: `Type.GetType` loads the assemblies the name chooses before the comparison runs. An `EnumDef` persists its column's
 > own type, so a nullable enum column is listed as `Status?` (an `EnumDef` resolves its enum through the factory reading it too).
-> Set the factory as `FilterDefFactory.Default` at startup:
+> A definition of your own that persists an enum's type resolves it in its `Read` with
+> `FilterDefFactory.ResolvePersistedEnumType`, which goes through `GetEnumType` of that factory; a type name of another kind
+> it persists, it checks itself. Set the factory as `FilterDefFactory.Default` at startup:
 >
 > ```csharp
 > public sealed class AppFilterDefFactory : FilterDefFactory
@@ -1097,6 +1099,13 @@ through `SetSortedColumns`. The built-in models sort by several columns; a model
 `GetSortedColumns` and `SetSortedColumns`, and sorts by one unless it says otherwise with `IsMultiSortable`, and then the header has no `Shift` + click and the menu
 no Then sort. The memento saves every key; a restore over a model that sorts by one takes the first. The incremental search
 searches the first key.
+
+A key that orders only the rows read so far, not the whole table, shows its arrow hollow, with the title "Sorted among the
+rows read so far", which a screen reader reads too: on a paged `EFDataGridModel`, a key the database does not sort, until
+the last row is read. Before a sort, the header says the same: a column whose click would sort only the rows read has the
+title "Sorts only the rows read so far", and the column menu draws hollow the arrows of the entries that would, Then sort
+included, since a column after a key the database does not sort is not sorted by it either. A model says so through
+`IsSortedAmongRowsRead(keys, columnName)`, asked with the keys there are and with those a sort would set; false by default.
 
 **Incremental search** only engages when the current sort column holds strings and the model reports
 `CanSearchOnSortedColumn()`. Typing opens a small search popup and moves the current row as you type to the first row
