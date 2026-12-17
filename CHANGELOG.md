@@ -2,6 +2,29 @@
 
 What changed in each release of `Glazor` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
 
+## 1.1.5 (2026-12-17)
+
+### Added
+
+- `Glazor.Inputs`, Blazor inputs for an `EditForm`, bound with `@bind-Value` as `InputText` is: `InputChoice`, one choice as
+  radio buttons or as buttons side by side; `InputAmount`, Blazor's `InputNumber` showing an amount as its culture writes it,
+  thousands separated and decimals fixed, with the numeric keypad's decimal key writing the culture's separator; `InputCombo`,
+  a list with a search box, from memory or from a search function of the host, bound to the item chosen or to a key of it;
+  and `InputMultiCombo`, the same list with a tick on each item, bound to the list of the values chosen, with a limit and
+  items the host disables. They take the editors' theme properties. See
+  [Inputs](docs/inputs.md); the demo has an Inputs page, and its In-place edit grid page uses the combo as a cell editor.
+
+### Changed
+
+- `glazor-very-light.css` is now `glazor-light.css`: an app that links it changes the link. The defaults in `glazor.css` are
+  the classic theme, as the demo's theme picker calls them.
+
+### Fixed
+
+- `PopupValidationMessage`'s icon sets no `position` again, so a host's `Class` can place it, absolute in the corner of its
+  input: since 1.0.45, which drew the icon without Font Awesome, the library's `position: relative` beat a host rule of one
+  class and the icon fell under the input, on a line of its own.
+
 ## 1.1.4 (2026-12-09)
 
 ### Added

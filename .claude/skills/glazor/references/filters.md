@@ -2,6 +2,7 @@
 
 Contents:
 - [Built-in definitions](#built-in-definitions)
+- [Choosing each column's filter](#choosing-each-columns-filter)
 - [Reading and setting filters from code](#reading-and-setting-filters-from-code)
 - [Writing your own: a database-backed multi-select](#writing-your-own-a-database-backed-multi-select)
 - [Trap 1: `IWithInjectedParams`](#trap-1-iwithinjectedparams)
@@ -28,14 +29,33 @@ editor appears without you doing anything.
 The factory falls through to `DefaultDef` for anything it does not recognise, and the column keeps its own type, so a
 renderer still gets the original value. Pushed down, the text is what the database's cast produces, not .NET's
 `ToString()`, so formats can differ (a `Guid`'s case on SQL Server), a custom type behind a value converter is matched on
-the text the converter stores, and a type the database cannot convert to text fails when the filtered query runs. That is why a
-collection-valued column needs `Filterable="false"` or a real `FilterDef`: a string contains filter over an
-`IReadOnlyList<string>` is meaningless, and on an EF model it gets composed into the query. The exception is numeric types that `InputNumber` cannot edit (`byte`, `uint`, `Half`, …): those throw instead of falling through: when a markup `<GridColumn>` registers, or, for a column added with `AddColumn`, when its filter is first asked for. A type with a filter of its own (an enum, a number, a date) gets it from the factory: a `DefaultDef` forced on it is not supported.
+the text the converter stores, and a type the database cannot convert to text fails when the filtered query runs. Two
+kinds throw instead of falling through: a collection-valued column, since a text filter would match its type's name in
+memory and its stored JSON on a database, so it needs `Filterable="false"` or a real `FilterDef`; and numeric types that
+`InputNumber` cannot edit (`byte`, `uint`, `Half`, …). Both throw when a markup `<GridColumn>` registers, or, for a column
+added with `AddColumn`, when its filter is first asked for. A type with a filter of its own (an enum, a number, a date) gets it from the factory: a `DefaultDef` forced on it is not supported.
 
 The "Include null" box appears only when the column's value can be null: `Nullable<T>`, or a reference type whose
 expression accessor (`EFProperty`, `AddEFColumn`) reads a member chain the nullable annotations do not mark non-null all
 the way, a nullable navigation on the path included. A `Func` accessor (`Property`, `AddColumn`) or a computed expression
 keeps the box.
+
+## Choosing each column's filter
+
+The factory sees only the column's type, so it cannot tell a free text from a code with five values: both are strings
+and both get `DefaultDef`. Go through every column of a new or changed grid and choose:
+
+| The column holds | Filter |
+| --- | --- |
+| an enum | `EnumDef`, from the factory: keep the column typed as the enum (`Property="@(x => x.Order.Status)"`) and label the members with `[Description("...")]`, which the cell and the filter's dialog both show. A label string built from the enum hides it from the factory and leaves a text filter |
+| a few values, or a closed list: codes, states, product or type names | the values the column has: `ListDistinctDef` on an in-memory model, `EFDistinctDef` on an EF one |
+| an id shown as a name | the same, over the id, with `ColumnsFn` adding the name beside it in the dialog |
+| a collection | `EFValuesInSetDef` or `ListValuesInSetDef`, or `Filterable="false"` |
+| free text: a name, a description, a note | `DefaultDef`, the factory's |
+| a number, a date, a bool | the factory's |
+
+A text filter over a column with a handful of values makes the user type, and guess the spelling, what one tick would
+choose.
 
 ## Reading and setting filters from code
 

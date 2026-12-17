@@ -1,6 +1,6 @@
 ---
 name: glazor
-description: How to build data grids and grid-backed pages in a Blazor Server app with the Glazor library — Grigliaria, Treegliaria, MultiSelGrid, GridColumn, the in-memory and EF Core models, per-column filters, layout persistence, hierarchical rows via ITreeNode, and the dialog/popup/spinner components. Use this skill whenever a task involves a Glazor type (Grigliaria, GridColumn, DataGridModel, EFDataGridModel, TreeGridModel, AFilterDef, MultiSelGrid, DialogBox, Clamper, KeyAction), a `Glazor.*` namespace, or the `_content/Glazor/` asset path — and also whenever someone is adding, changing, or debugging a paged, filterable or sortable table in a Blazor project that references Glazor, even if they never name the library. Reach for it before writing grid markup by hand: Glazor grids page rather than virtualize, and the four things that makes necessary — a vertical resizer, an item key, a spinner, and a model built once — are not guessable from the API surface.
+description: How to build data grids and grid-backed pages in a Blazor Server app with the Glazor library — Grigliaria, Treegliaria, MultiSelGrid, GridColumn, in-memory and EF Core models, per-column filters, layout persistence, tree rows via ITreeNode, form inputs (InputChoice, InputAmount, InputCombo, InputMultiCombo) and the dialog/popup/spinner components. Use it whenever a task involves a Glazor type (Grigliaria, GridColumn, DataGridModel, EFDataGridModel, TreeGridModel, AFilterDef, MultiSelGrid, DialogBox, Clamper, KeyAction), a `Glazor.*` namespace, or the `_content/Glazor/` asset path — and also whenever someone adds, changes or debugs a paged, filterable or sortable table or an EditForm in a Blazor project that references Glazor, even if they never name the library. Reach for it before writing grid markup by hand: Glazor grids page rather than virtualize, and the four things that makes necessary — a vertical resizer, an item key, a spinner, and a model built once — are not guessable from the API surface.
 ---
 
 # Using Glazor
@@ -406,16 +406,20 @@ the text it shows in `Clamper`:
 
 `Sortable="false" Filterable="false"` matters on a collection-valued column. A list cannot be compared, so a
 sortable one throws at the first render; and no filter has a meaning the factory can supply for an
-`IReadOnlyList<string>`: left on, it hands the column a string contains filter and — on an EF model — composes that
-into the query. A collection column that *should* be filterable needs
-`Property` plus an explicit `FilterDef`.
+`IReadOnlyList<string>`: left on, the factory throws when the column registers. A collection column that *should* be
+filterable needs an explicit `FilterDef`, `ListValuesInSetDef` or `EFValuesInSetDef`.
 
 A text field in a template gets the typed characters only: the grid keeps its navigation keys (`↑`/`↓`,
 `PageUp`/`PageDown`, `Home`/`End`, `←`/`→` with a cell cursor), so they do not move the caret. Edit rows with `EditMode`.
 
 ## Filtering
 
-Each column gets an editor chosen by type, which is usually all you need:
+Each column gets an editor chosen by type. The type is all the factory sees, so choose each column's filter on purpose:
+an enum column stays typed as the enum, labelled by `[Description]`, and gets `EnumDef`; a string with a few values (codes,
+states, product or type names) gets `ListDistinctDef` or `EFDistinctDef`; only free text keeps the text filter. The table
+is in `references/filters.md` § Choosing each column's filter.
+
+From code:
 
 ```csharp
 bool anyActive = grid.IsFiltered();
@@ -469,9 +473,20 @@ its source.
 
 ## The rest of the library
 
-`DialogBox` (a thin wrapper over the native `<dialog>`), `Popup` (anchored, transient, only one open at a
-time), `Spinner`, `Tabs`, `TriStateCheckbox`, `Clamper`, `PopupValidationMessage`, and the render-nothing
+`DialogBox` (a thin wrapper over the native `<dialog>`), `Popup` (anchored, transient; opening one closes
+those beside it, not one it is inside), `Spinner`, `Tabs`, `TriStateCheckbox`, `Clamper`, `PopupValidationMessage`, and the render-nothing
 behaviours `KeyAction`, `MouseAction`, `ResizeObserver`, and in `Glazor.Grds` the `Scroller` and `TouchScroller`.
+
+`Glazor.Inputs` holds Blazor inputs for an `EditForm`, bound with `@bind-Value` as `InputText` is, with a
+`PopupValidationMessage` beside each for the field's messages: `InputChoice` (radio buttons, or buttons side by side),
+`InputAmount` (Blazor's `InputNumber` showing an amount as its culture writes it; a plain number uses `InputNumber`),
+`InputCombo` (a list with a search box, from memory or from a search function, bound to the item's key through `ValueOf`)
+and `InputMultiCombo` (the same list with a tick on each item, bound to an `IReadOnlyList` of the values chosen). The
+label and the help text are the page's own: an `id` on the input for a `label`'s `for`, `aria-labelledby` on an
+`InputChoice`. See `docs/inputs.md` before writing a form by hand. A choice from a list longer than
+a few items is an `InputCombo`, which the user can search, not Blazor's `InputSelect`; a choice among a few, the members of
+a small enum for instance, is an `InputChoice`, whose items show `ToString()` unless `TextOf` says otherwise:
+`TextOf="@(s => s.GetDescription())"` shows an enum's `[Description]`.
 
 The pairing that comes up most — one app has 46 of them — is a `DialogBox` holding a `MultiSelGrid` for editing
 a many-to-many relationship, with
@@ -486,7 +501,7 @@ element keeps working — see `references/gotchas.md` § The behaviours for what
 guarantee.
 
 Every colour and icon is a `--glazor-*` custom property declared in `glazor.css`; `glazor-dark.css`, linked after it,
-is the dark theme, `glazor-paper.css` (light, warm) and `glazor-very-light.css` (white) are two more linked the same way, and an app themes a part of the page by setting the properties on an ancestor. The icons are SVG masks
+is the dark theme, `glazor-paper.css` (light, warm) and `glazor-light.css` (white) are two more linked the same way, and an app themes a part of the page by setting the properties on an ancestor. The icons are SVG masks
 in the stylesheet, there are no images to replace. The property list is in `docs/Technical_Documentation.md` § Theming.
 
 The components' own texts — button titles, dialog labels, the column menu — are localized: English and Italian ship

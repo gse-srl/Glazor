@@ -37,12 +37,12 @@ body.paper a {
     color: #234a74;
 }
 
-/* the page under the Very light theme */
-body.very-light header.top {
+/* the page under the Light theme */
+body.light header.top {
     border-color: #e4e7eb;
 }
 
-body.very-light a {
+body.light a {
     color: #2459a8;
 }
 
@@ -104,6 +104,72 @@ form.contact {
 
 form.contact input {
     padding: 4px 6px;
+}
+
+.demo-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(12em, 22em));
+    gap: 14px 20px;
+    align-items: start;
+    margin: 12px 0;
+}
+
+dialog.demo-popup {
+    padding: 4px 12px;
+}
+
+/* a field: its label, the input, a help text */
+.demo-fields .field {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+}
+
+.demo-fields .field > label,
+.demo-fields .field > .label {
+    font-weight: 600;
+}
+
+.demo-fields .field .required {
+    margin-left: 2px;
+    color: var(--glazor-message-icon);
+}
+
+.demo-fields .field > small {
+    color: var(--glazor-no-data-fg);
+}
+
+/* an input with the icon of its validation message beside it */
+.demo-fields .with-message {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.demo-fields .with-message > :first-child {
+    flex: 1 1 auto;
+    min-width: 0;
+}
+
+/* a group of choices keeps its width, so the icon stays beside it */
+.demo-fields .with-message > .input-choice {
+    flex: 0 1 auto;
+}
+
+.demo-fields .actions {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+}
+
+.demo-fields .saved {
+    color: #1b5e20;
+}
+
+body.dark .demo-fields .saved {
+    color: #a5d6a7;
 }
 
 form.contact .actions {

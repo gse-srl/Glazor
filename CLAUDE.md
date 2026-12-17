@@ -26,7 +26,8 @@ reworked, prefetch *ahead of* the render and leave `SyncImpl` alone. Prerequisit
 resident-row count on `IGridModel` (`GetCurrentRowCountNoSync()` exists but is `protected`).
 
 **`SpinnerHelper.Monitor` blocking the circuit is known, and it costs less than it looks.** The wait is
-bounded (~70 s, then `TimeoutException`), and killing the circuit is the chosen outcome over degrading.
+bounded (~70 s, then a `GridTimeoutException`, a `TimeoutException`): unless the grid's `OnTimeout` handles it, it kills
+the circuit, the chosen outcome over degrading; a host that handles it gets the grid's "Reload the data" button instead.
 The spinner is closed before the throw specifically because a dying circuit does not tear down the DOM,
 and a `showModal()` dialog under `closedby="none"` would otherwise cover Blazor's own Reload link.
 
@@ -137,8 +138,8 @@ not from the cell under the pointer, and a scroll step does not change the zone 
 width as a step changes the set shown, and a narrow fixed column vanished under the pointer. Do not propose deciding by the
 element under the pointer.
 
-**`ColumnDrag` is public because Razor generates components public;** its empty partial in `ColumnDrag.razor.cs` only carries
-the class summary. Do not report it as an accidental export, or propose making it internal.
+**`ColumnDrag` is public because Razor generates components public,** and its code-behind in `ColumnDrag.razor.cs` must
+declare the same. Do not report it as an accidental export, or propose making it internal.
 
 **A host's `HCellTemplate` moves only if its `th` carries `data-glazor-col` and `data-glazor-col-idx`,** as grigliaria.md says.
 Do not propose making templates draggable without them.
@@ -348,7 +349,7 @@ the rows still missing.
 
 **Changes to `Clamper.razor.js` must be proven in a real browser, not only by the Node probe.** Two fixes that
 passed `ClamperModes.mjs` were reverted after the maintainer's browser check: a last-line hot zone with its own
-highlight (1.0.12), and an overflow test chosen by mode with an unconditional mouseout reset (1.0.13). The probe's
+highlight, and an overflow test chosen by mode with an unconditional mouseout reset. The probe's
 fake elements report whatever metrics it is given; real `scrollHeight`/`clientHeight` under `-webkit-line-clamp`
 and inline content do not follow them. Propose clamper changes for a browser check rather than as finished fixes.
 The clamper as it stands has since been checked in a real browser and needs no fix: the vertical half of `isClamped()`
@@ -372,10 +373,13 @@ asks whether the filters the database applies still admit its key, and a row the
 filter applied in memory excludes is looked for to the end of the table: testing it in memory would read the row and run
 the host's `RefineItemAsync` once more on every restore. Do not propose testing the filters applied in memory there.
 
-**Opening any popup closes the one already open, the grid's search popup included.** `Popup.razor.js` keeps one
-module-level "open" popup for the whole page, so a clamper opening on hover closes `Grigliaria`'s search popup while
-the user types. That is intended: the search popup is only a way to position things over the grid, and losing it is
-fine on any occasion. Do not propose exempting hover popups or letting a popup opt out of `closeOthers`.
+**Opening a popup closes the ones open beside it, the grid's search popup included, and not a popup it is inside.**
+`Popup.razor.js` keeps the open popups of the whole page as a stack: a popup drawn in another's content, a combo's list in
+a host's `Popup`, opens over it and leaves it open, and a popup that closes takes those inside it along. Esc, and a press
+outside, close the innermost only, as the browser's `closedby` does. Popups that are not one inside the other still
+close each other, so a clamper opening on hover closes `Grigliaria`'s search popup while the user types. That is
+intended: the search popup is only a way to position things over the grid, and losing it is fine on any occasion. Do
+not propose exempting hover popups, letting a popup opt out of `closeOthers`, or closing a popup's parent with it.
 
 **A hover popup may take the focus.** `Popup` opens with `dialog.show()`, which moves the focus into the dialog, so a
 clamper popup opened while the user types in a field takes the focus from it. That needs the mouse over an ellipsis while

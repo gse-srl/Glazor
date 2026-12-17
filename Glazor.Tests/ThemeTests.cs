@@ -3,7 +3,7 @@
 namespace Glazor.Tests;
 
 /// <summary>
-/// A theme is a set of --glazor-* custom properties: glazor.css declares every one with its light default, or each use falls back to one, the stylesheets
+/// A theme is a set of --glazor-* custom properties: glazor.css declares every one with its classic default, or each use falls back to one, the stylesheets
 /// use nothing but them for colours and icons, and glazor-dark.css redefines a subset. No image is left for a theme to miss.
 /// </summary>
 public class ThemeTests
@@ -43,7 +43,7 @@ public class ThemeTests
 
     [TestCase("glazor-dark.css")]
     [TestCase("glazor-paper.css")]
-    [TestCase("glazor-very-light.css")]
+    [TestCase("glazor-light.css")]
     public void AThemeRedefinesDeclaredPropertiesOnlyTest(string theme)
     {
         var declared = Declared(Css("glazor.css"));
@@ -51,7 +51,7 @@ public class ThemeTests
         Assert.Multiple(() =>
         {
             Assert.That(redefined, Is.Not.Empty);
-            Assert.That(redefined.Except(declared), Is.Empty, "a value for a property the light theme does not declare");
+            Assert.That(redefined.Except(declared), Is.Empty, "a value for a property glazor.css does not declare");
         });
     }
 

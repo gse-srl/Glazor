@@ -41,6 +41,7 @@ public class DocSamplesTests
         global using Glazor.Grds.Props;
         global using Glazor.Misc;
         global using Glazor.Tabs;
+        global using Glazor.Inputs;
         global using Glazor.EntityFrameworkCore;
         """;
 

@@ -1,5 +1,7 @@
 ﻿
-var other = null;
+// The popups open, the one shown last at the end. A popup shown inside another, a combo's list in a host's popup, is over
+// it and leaves it open: showing a popup closes those that do not hold it, and a popup that closes takes those inside it along.
+const open = [];
 
 // A browser without closedby on <dialog> (Safari): the popup closes itself as its closedby asks
 const closedByMissing = !('closedBy' in HTMLDialogElement.prototype);
@@ -38,18 +40,41 @@ export function show(popup, x, y) {
 
 export function close(popup) {
     popup.close?.();
-    if (other === popup)
-        other = null;   // a dialog taken out of the page is not kept by the module
+    closed(popup);   // a dialog taken out of the page raises no close, and is not kept by the module
 }
 
 function closeOthers(popup) {
-    if (other != null && other != popup) {
-        close(other);
+    for (const other of [...open]) {
+        if (other !== popup && !other.contains(popup))
+            close(other);
     }
-    other = popup;
+    if (open.includes(popup))
+        return;   // shown again while open
+    open.push(popup);
+    if (!popup.$glazor$stacked) {
+        popup.$glazor$stacked = true;
+        // closed by the browser, on Esc or a press outside; shown again before the event of an earlier close arrives, it stays
+        popup.addEventListener('close', () => {
+            if (!popup.open)
+                closed(popup);
+        });
+    }
 }
 
-// Esc closes it, and with outsideToo ("any", not "closerequest") a press outside it
+// Those inside a popup that closed are hidden with it: closed too, or each would stay open for its component
+function closed(popup) {
+    const at = open.indexOf(popup);
+    if (at < 0)
+        return;
+    open.splice(at, 1);
+    for (const inner of [...open]) {
+        if (popup.contains(inner))
+            close(inner);
+    }
+}
+
+// Esc closes it, and with outsideToo ("any", not "closerequest") a press outside it. Of popups one inside the other each
+// Esc, and each press outside them all, closes the innermost, the last shown, as the browser's own closedby does
 function closeOnPressOutsideAndEscape(popup, outsideToo) {
     if (popup.$glazor$lightDismiss)
         return;   // shown again while open
@@ -59,12 +84,12 @@ function closeOnPressOutsideAndEscape(popup, outsideToo) {
         pressedOutside = !popup.contains(e.target);
     };
     const onUp = e => {
-        if (pressedOutside && !popup.contains(e.target))
+        if (pressedOutside && !popup.contains(e.target) && open.at(-1) === popup)
             popup.close();
         pressedOutside = false;
     };
     const onKey = e => {
-        if (e.key === 'Escape')
+        if (e.key === 'Escape' && open.at(-1) === popup)
             popup.close();
     };
     if (outsideToo) {

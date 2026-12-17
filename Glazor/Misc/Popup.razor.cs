@@ -5,8 +5,8 @@ using Microsoft.JSInterop;
 namespace Glazor.Misc;
 
 /// <summary>
-/// A container for popups, only one can be open at time, that means that opening one means closing the previous one. To
-/// open it use the Show methods or the Open property.
+/// A container for popups. Opening one closes those open beside it; one inside another's content opens over it, and closes
+/// with it. To open it use the Show methods or the Open property.
 /// </summary>
 public partial class Popup : ComponentBase, IAsyncDisposable
 {
@@ -148,7 +148,7 @@ public partial class Popup : ComponentBase, IAsyncDisposable
         GC.SuppressFinalize(this);
     }
 
-    /// <summary>Shows the popup where its style places it, closing any other popup open on the page.</summary>
+    /// <summary>Shows the popup where its style places it, closing the popups open beside it but not one it is inside.</summary>
     /// <returns>False when it was not shown: not rendered yet, disposed, or already open.</returns>
     public async Task<bool> ShowAsync()
     {

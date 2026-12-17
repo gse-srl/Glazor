@@ -1,0 +1,41 @@
+@namespace Glazor.Inputs
+@using Microsoft.AspNetCore.Components.Forms
+@typeparam TItem
+@typeparam TValue
+@inherits InputBase<TValue>
+
+@{
+    bool allDisabled = InputSupport.IsDisabled(AdditionalAttributes);
+    string name = !string.IsNullOrEmpty(NameAttributeValue) ? NameAttributeValue : _groupName;
+}
+<div @attributes="GroupAttributes" role="radiogroup"
+     class="glazor input-choice @(Look == ChoiceLook.Buttons ? "buttons" : "radios") @(Vertical ? "vertical" : "") @CssClass @(allDisabled ? "disabled" : "")"
+     aria-disabled="@(allDisabled ? "true" : null)">
+    @foreach (TItem item in Items)
+    {
+        bool selected = IsSelected(item);
+        bool disabled = allDisabled || IsRefused(item);
+        <label class="glazor choice @(selected ? "selected" : "") @(disabled ? "disabled" : "")">
+            @if (Clearable)
+            {
+                <input type="radio" name="@name" checked="@(selected ? ToggledChecked() : null)" disabled="@disabled"
+                       @onchange="() => Choose(item)" @onclick="() => Click(item)" @onkeydown="e => KeyDown(e, item)" />
+            }
+            else
+            {
+                <input type="radio" name="@name" checked="@(selected ? ToggledChecked() : null)" disabled="@disabled"
+                       @onchange="() => Choose(item)" />
+            }
+            <span>
+                @if (ItemTemplate != null)
+                {
+                    @ItemTemplate(item)
+                }
+                else
+                {
+                    @TextFor(item)
+                }
+            </span>
+        </label>
+    }
+</div>

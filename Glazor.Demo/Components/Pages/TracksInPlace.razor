@@ -28,13 +28,8 @@
     <GridColumn EFProperty="@(x => x.Artist)" Name="Artist" Label="Artist" PreferredSize="20" />
     <GridColumn EFProperty="@(x => x.Album)" Name="Album" Label="Album" PreferredSize="24">
         <EditTemplate>
-            <InputSelect class="glazor editor-input" @bind-Value="context.Item.AlbumId">
-                <option value="">(none)</option>
-                @foreach (Choice album in _albums)
-                {
-                    <option value="@album.Id">@album.Name</option>
-                }
-            </InputSelect>
+            @* some 350 albums: a list with a search box rather than a select *@
+            <InputCombo Items="_albums" ValueOf="a => (int?)a.Id" TextOf="a => a.Name" Clearable="true" @bind-Value="context.Item.AlbumId" />
         </EditTemplate>
     </GridColumn>
     <GridColumn EFProperty="@(x => x.Genre)" Name="Genre" Label="Genre" PreferredSize="12" FilterDef="_genreFDef">

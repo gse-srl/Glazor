@@ -1,0 +1,92 @@
+@namespace Glazor.Inputs
+@using Microsoft.AspNetCore.Components.Forms
+@typeparam TItem
+@typeparam TValue
+@inherits InputBase<IReadOnlyList<TValue>>
+
+@{
+    bool open = _list.IsOpen;
+    IReadOnlyList<string?> texts = TextsOfValue();
+}
+@* the classes of the combo of one choice: its styles, and the keys its module takes on the box, are the same *@
+<div class="glazor input-combo multi @(Chips ? "chips" : "")" style="anchor-name: @_list.Anchor">
+    <button @attributes="AdditionalAttributes" type="button" role="combobox"
+            class="glazor input-box combo-button @CssClass"
+            aria-haspopup="dialog" aria-expanded="@(open ? "true" : "false")" aria-controls="@(open ? _list.ListId : null)"
+            @onclick="ToggleListAsync">
+        @if (texts.Count == 0)
+        {
+            <span class="glazor combo-text combo-placeholder">@Placeholder</span>
+        }
+        else if (Chips)
+        {
+            <span class="glazor combo-chips">
+                @foreach (string? text in texts)
+                {
+                    <span class="glazor combo-chip">@text</span>
+                }
+            </span>
+        }
+        else
+        {
+            <span class="glazor combo-text">@string.Join(", ", texts)</span>
+        }
+        <span class="glazor icon combo-arrow" aria-hidden="true"></span>
+    </button>
+    <Popup @ref="_list.Popup" Class="combo-popup" OnClose="_list.Closed"
+           Style="@($"position: fixed; position-anchor: {_list.Anchor}; position-area: bottom span-right; position-try-fallbacks: flip-block; min-width: anchor-size(width);")">
+        @* drawn only while open: closed, a combo is its box *@
+        @if (open)
+        {
+            <input type="search" class="glazor input-box combo-search" role="combobox" autocomplete="off" autofocus
+                   aria-expanded="true" aria-controls="@_list.ListId" aria-autocomplete="list" aria-activedescendant="@(_list.Active >= 0 ? _list.OptionId(_list.Active) : null)"
+                   aria-label="@Texts.Get(TextKeys.Search)"
+                   @bind:get="_list.Search" @bind:set="_list.SearchChangedAsync" @bind:event="oninput" />
+            <div @ref="_list.ListRef" id="@_list.ListId" role="listbox" aria-multiselectable="true" class="glazor combo-list multi">
+                @for (int i = 0; i < _list.Shown.Count; i++)
+                {
+                    Option option = _list.Shown[i];
+                    bool selected = IsSelected(option.Value);
+                    bool refused = !selected && IsRefused(option);
+                    <div id="@_list.OptionId(i)" role="option" aria-selected="@(selected ? "true" : "false")" aria-disabled="@(refused ? "true" : null)"
+                         class="glazor combo-option @(i == _list.Active ? "active" : "") @(selected ? "selected" : "") @(refused ? "refused" : "")"
+                         @onclick="() => ToggleAsync(option)">
+                        <span class="glazor combo-check @(selected ? "checked" : "")" aria-hidden="true"></span>
+                        <span class="glazor combo-option-text">
+                            @if (option.HasItem && ItemTemplate != null)
+                            {
+                                @ItemTemplate(option.Item!)
+                            }
+                            else
+                            {
+                                @option.Text
+                            }
+                        </span>
+                    </div>
+                }
+            </div>
+            @* a live region, drawn with the list so that a note that changes is read; a listbox holds options only *@
+            <div role="status" class="glazor combo-status">
+                @if (_list.Loading)
+                {
+                    <div class="glazor combo-note">@Texts.Get(TextKeys.Loading)</div>
+                }
+                else if (_list.Shown.Count == 0)
+                {
+                    <div class="glazor combo-note">@Texts.Get(TextKeys.NoMatch)</div>
+                }
+                else if (_list.HasMore)
+                {
+                    <div class="glazor combo-note">@Texts.Get(TextKeys.TypeToNarrow)</div>
+                }
+            </div>
+            @* taken on the popup, so nothing around the input sees them *@
+            <KeyAction Key="ArrowDown" OnKey="@(evt => _list.MoveActive(1))" BindAncestorWithTag="dialog" />
+            <KeyAction Key="ArrowUp" OnKey="@(evt => _list.MoveActive(-1))" BindAncestorWithTag="dialog" />
+            <KeyAction Key="Enter" OnKey="@(async evt => await ToggleActiveAsync())" BindAncestorWithTag="dialog" />
+            <KeyAction Key="Tab" OnKey="@(async evt => await _list.CloseAsync())" BindAncestorWithTag="dialog" />
+            <KeyAction Key="Tab" ShiftKey="true" OnKey="@(async evt => await _list.CloseAsync())" BindAncestorWithTag="dialog" />
+            <KeyAction Key="Escape" OnKey="@(async evt => await _list.CloseAsync())" BindAncestorWithTag="dialog" />
+        }
+    </Popup>
+</div>

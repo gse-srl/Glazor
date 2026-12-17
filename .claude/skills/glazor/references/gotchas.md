@@ -212,9 +212,18 @@ via `Activator.CreateInstance` with no injection, so anything from DI arrives nu
 selected parent, a filter restored in a different context is applied with stale keys and the grid shows
 nothing for no visible reason. See `filters.md`.
 
-**A collection-valued column wants `Filterable="false"`** unless you supply a `FilterDef`. The factory falls
-through to a string contains/starts-with filter, which means nothing over a collection and, on an EF model,
-gets composed into the query. Numeric types that `InputNumber` cannot edit (`byte`, `uint`, `Half`, …) do not fall through: they throw, on registration for a markup `<GridColumn>` and when the filter is first asked for on a column added with `AddColumn`, so those columns need `Filterable="false"` too.
+**A label string hides an enum from the factory.** A column whose value is the enum's label (`Status => Label(o.Status)`)
+is a string, so it gets a text filter instead of `EnumDef`, and its sort follows the text. Bind the column to the enum and
+put the label in `[Description]`: the cell shows it, and so does the `EnumDef` dialog. See `filters.md` § Choosing each
+column's filter.
+
+**A string column with few values still gets a text filter.** The factory cannot tell a code from a free text; give such a
+column `ListDistinctDef` or `EFDistinctDef`. See `filters.md` § Choosing each column's filter.
+
+**A collection-valued column wants `Filterable="false"`** unless you supply a `FilterDef` (`ListValuesInSetDef`,
+`EFValuesInSetDef`). The factory has no filter for it and throws, as it does for numeric types that `InputNumber` cannot
+edit (`byte`, `uint`, `Half`, …): on registration for a markup `<GridColumn>` and when the filter is first asked for on a
+column added with `AddColumn`, so those columns need `Filterable="false"` too.
 
 ## Layout widths
 

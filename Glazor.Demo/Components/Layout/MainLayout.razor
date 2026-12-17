@@ -14,14 +14,15 @@
             <NavLink href="music">EF tree</NavLink>
             <NavLink href="multisel">MultiSelGrid</NavLink>
             <NavLink href="misc">Tabs, forms, dialogs</NavLink>
+            <NavLink href="inputs">Inputs</NavLink>
         </nav>
         <label class="theme">
             Theme
             <select @bind="_theme" @bind:after="ApplyThemeAsync">
-                <option value="light">Light</option>
+                <option value="classic">Classic</option>
                 <option value="dark">Dark</option>
                 <option value="paper">Paper</option>
-                <option value="very-light">Very light</option>
+                <option value="light">Light</option>
             </select>
         </label>
     </header>
@@ -52,7 +53,7 @@
     private string? _dialogTitle, _dialogMessage;
     private bool _asking;
     private Func<Task>? _onConfirm;
-    private string _theme = "light";
+    private string _theme = "classic";
 
     protected override void OnInitialized() => _gui = new(Logger, (title, message) => ShowAsync(title, message, null), ShowAsync);
 

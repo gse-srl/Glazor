@@ -240,4 +240,16 @@
   <data name="Close" xml:space="preserve">
     <value>Chiudi</value>
   </data>
+  <data name="NotANumber" xml:space="preserve">
+    <value>Non è un numero</value>
+  </data>
+  <data name="Search" xml:space="preserve">
+    <value>Cerca</value>
+  </data>
+  <data name="NoMatch" xml:space="preserve">
+    <value>Nessun risultato</value>
+  </data>
+  <data name="TypeToNarrow" xml:space="preserve">
+    <value>Scrivi per vedere gli altri</value>
+  </data>
 </root>

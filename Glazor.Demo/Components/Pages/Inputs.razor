@@ -1,0 +1,290 @@
+@page "/inputs"
+@using System.ComponentModel.DataAnnotations
+@using Microsoft.EntityFrameworkCore
+@inject IDbContextFactory<ChinookContext> DbFactory
+
+<PageTitle>Glazor demo - Inputs</PageTitle>
+<h1>Inputs</h1>
+
+<Tabs LabelsPosition="LabelsPosition.Top">
+    <Tab Name="model" Label="Bound to a model">
+        <p>An EditForm validated with DataAnnotations: each input is bound to a member and shows its field invalid, and the icon
+            of a PopupValidationMessage beside it opens the field's messages. The labels and the help texts are the page's own
+            markup, tied to the inputs by their ids. The album lists are read from the database as you type, and the form keeps the ids of the albums chosen.</p>
+        <EditForm Model="_order" OnValidSubmit="() => _saved = true" OnInvalidSubmit="() => _saved = false" class="demo-fields">
+            <DataAnnotationsValidator />
+            <div class="field">
+                @* a group of radio buttons is named with aria-labelledby: a label's "for" names one control *@
+                <span id="order-format-label" class="label">Format<span class="required" aria-hidden="true">*</span></span>
+                <div class="with-message">
+                    <InputChoice Items="Formats" Look="ChoiceLook.Buttons" aria-labelledby="order-format-label" aria-required="true" @bind-Value="_order.Format" />
+                    <PopupValidationMessage For="@(() => _order.Format)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="order-price">Price<span class="required" aria-hidden="true">*</span></label>
+                <div class="with-message">
+                    <InputAmount id="order-price" aria-required="true" aria-describedby="order-price-help" @bind-Value="_order.Price" AllowNegative="false" />
+                    <PopupValidationMessage For="@(() => _order.Price)" ShowWhenMouseOver="true" />
+                </div>
+                <small id="order-price-help">Read when you leave the field</small>
+            </div>
+            <div class="field">
+                <label for="order-album">Album<span class="required" aria-hidden="true">*</span></label>
+                <div class="with-message">
+                    @* bound to the album's id: the title kept beside it is what shows for an id that comes from the model *@
+                    <InputCombo TItem="Album" TValue="int?" SearchAsync="SearchAlbumsAsync" ValueOf="a => a.Id" TextOf="a => a.Title" Placeholder="Choose an album" Clearable="true"
+                                id="order-album" aria-required="true"
+                                TextOfValue="@(_ => _order.AlbumTitle)" OnChosen="album => _order.AlbumTitle = album.Title"
+                                OnCleared="() => _order.AlbumTitle = null" @bind-Value="_order.AlbumId" />
+                    <PopupValidationMessage For="@(() => _order.AlbumId)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="order-extras">Extras</label>
+                <InputMultiCombo Items="Extras" MaxSelected="3" Placeholder="Choose the extras" id="order-extras" aria-describedby="order-extras-help" @bind-Value="_order.Extras" />
+                <small id="order-extras-help">Up to three; the list stays open while you tick</small>
+            </div>
+            <div class="field">
+                <label for="order-related">Related albums</label>
+                @* ids too, read as you type: the titles kept beside them show for the ids that come from the model *@
+                <InputMultiCombo TItem="Album" TValue="int" SearchAsync="SearchAlbumsAsync" ValueOf="a => a.Id" TextOf="a => a.Title" Chips="true"
+                                 Placeholder="Choose related albums" id="order-related" aria-describedby="order-related-help"
+                                 TextOfValue="@(id => _order.RelatedAlbumTitles.GetValueOrDefault(id))" OnChosen="album => _order.RelatedAlbumTitles[album.Id] = album.Title"
+                                 OnCleared="() => _order.RelatedAlbumTitles.Clear()" @bind-Value="_order.RelatedAlbumIds" />
+                <small id="order-related-help">Read from the database as you type; the first comes from the model</small>
+            </div>
+            <div class="field">
+                <span id="order-gift-label" class="label">Gift wrap</span>
+                <InputChoice Items="YesNo" TextOf="@(b => b == true ? "Yes" : "No")" Clearable="true" aria-labelledby="order-gift-label" aria-describedby="order-gift-help" @bind-Value="_order.Gift" />
+                <small id="order-gift-help">A click on the answer given, or Delete, takes it back</small>
+            </div>
+            <div class="actions">
+                <button type="submit">Submit</button>
+                @if (_saved)
+                {
+                    <span class="saved">saved: @_order.Format, @_order.Price, album @_order.AlbumId (@_order.AlbumTitle), extras @(string.Join("+", _order.Extras)), related @(string.Join("+", _order.RelatedAlbumIds)), gift @(_order.Gift?.ToString() ?? "not said")</span>
+                }
+            </div>
+        </EditForm>
+    </Tab>
+    <Tab Name="byname" Label="Values by name">
+        <p>No model class: the values are kept by name, each in a holder the inputs bind to, and the EditForm's edit context
+            carries the page's own checks and a rule in code that changes other fields. Choose Pickup: the cost goes to zero
+            and its field is disabled.</p>
+        <EditForm EditContext="_byName" OnValidSubmit="() => _checked = true" OnInvalidSubmit="() => _checked = false" class="demo-fields">
+            <div class="field">
+                <span id="byname-shipping-label" class="label">Shipping<span class="required" aria-hidden="true">*</span></span>
+                <div class="with-message">
+                    <InputChoice Items="Shippings" aria-labelledby="byname-shipping-label" aria-required="true" @bind-Value="Shipping.Value" />
+                    <PopupValidationMessage For="@(() => Shipping.Value)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="byname-cost">Cost</label>
+                <div class="with-message">
+                    <InputAmount id="byname-cost" @bind-Value="Cost.Value" disabled="@(Shipping.Value == "Pickup")" />
+                    <PopupValidationMessage For="@(() => Cost.Value)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="byname-country">Country<span class="required" aria-hidden="true">*</span></label>
+                <div class="with-message">
+                    <InputCombo Items="Countries" id="byname-country" aria-required="true" @bind-Value="Country.Value" Placeholder="Choose a country" Clearable="true" />
+                    <PopupValidationMessage For="@(() => Country.Value)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="field">
+                <label for="byname-insured">Insured value</label>
+                <div class="with-message">
+                    <InputAmount id="byname-insured" @bind-Value="Insured.Value" Decimals="0" Placeholder="whole euro" />
+                    <PopupValidationMessage For="@(() => Insured.Value)" ShowWhenMouseOver="true" />
+                </div>
+            </div>
+            <div class="actions">
+                <button type="submit">Check</button>
+                <button type="button" @onclick="SetFromCode">Set from code</button>
+                <span class="@(_checked ? "saved" : "")">Shipping: @(Shipping.Value ?? "-"), Cost: @(Cost.Value?.ToString() ?? "-"), Country: @(Country.Value ?? "-"), Insured: @(Insured.Value?.ToString() ?? "-")</span>
+            </div>
+        </EditForm>
+    </Tab>
+    <Tab Name="dialog" Label="In a dialog">
+        <button type="button" @onclick="() => _dialog.ShowModalAsync()">Open a dialog</button>
+        <span>@(_shipTo.Country == null ? "" : $"chosen: {_shipTo.Country}, {_shipTo.Amount}")</span>
+        <DialogBox @ref="_dialog" Class="demo-dialog">
+            <p>The list opens over the dialog; Esc closes the list first, then the dialog. OK closes it once a country is chosen.</p>
+            <EditForm Model="_shipTo" OnValidSubmit="() => _dialog.CloseAsync()">
+                <DataAnnotationsValidator />
+                <div class="demo-fields">
+                    <div class="field">
+                        <label for="shipto-country">Country<span class="required" aria-hidden="true">*</span></label>
+                        <div class="with-message">
+                            <InputCombo Items="Countries" id="shipto-country" aria-required="true" @bind-Value="_shipTo.Country" Placeholder="Choose a country" />
+                            <PopupValidationMessage For="@(() => _shipTo.Country)" ShowWhenMouseOver="true" />
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="shipto-amount">Amount</label>
+                        <div class="with-message">
+                            <InputAmount id="shipto-amount" @bind-Value="_shipTo.Amount" />
+                            <PopupValidationMessage For="@(() => _shipTo.Amount)" ShowWhenMouseOver="true" />
+                        </div>
+                    </div>
+                </div>
+                <div class="buttons">
+                    <button type="button" class="cancel" @onclick="() => _dialog.CloseAsync()">Cancel</button>
+                    <button type="submit" class="ok">OK</button>
+                </div>
+            </EditForm>
+        </DialogBox>
+    </Tab>
+    <Tab Name="popup" Label="In a popup">
+        <p>A combo inside a Popup: its list opens over the popup, which stays open. Esc closes the list first, then the popup,
+            and so does a click outside the list: the first closes the list, in the popup or outside both, the next one
+            outside the popup closes that.</p>
+        <button type="button" style="anchor-name: --inputs-popup" @onclick="() => _popup.ShowAsync()">Open a popup</button>
+        <span>@(_popupCountry == null && _popupExtras.Count == 0 ? "" : $"chosen: {_popupCountry ?? "-"}, {string.Join("+", _popupExtras)}")</span>
+        <Popup @ref="_popup" Class="demo-popup" OnClose="StateHasChanged"
+               Style="position: fixed; position-anchor: --inputs-popup; position-area: bottom span-right;">
+            <div class="demo-fields">
+                <div class="field">
+                    <label for="popup-country">Country</label>
+                    <InputCombo id="popup-country" Items="Countries" @bind-Value="_popupCountry" Placeholder="Choose a country" Clearable="true" />
+                </div>
+                <div class="field">
+                    <label for="popup-extras">Extras</label>
+                    <InputMultiCombo id="popup-extras" Items="Extras" @bind-Value="_popupExtras" Placeholder="Choose the extras" />
+                </div>
+            </div>
+        </Popup>
+    </Tab>
+</Tabs>
+
+@code {
+    private static readonly string[] Formats = ["Vinyl", "CD", "Download"];
+    private static readonly bool?[] YesNo = [true, false];
+    private static readonly string[] Shippings = ["Standard", "Express", "Pickup"];
+    private static readonly string[] Countries =
+    [
+        "Argentina", "Australia", "Austria", "Belgium", "Brazil", "Bulgaria", "Canada", "Chile", "China", "Colombia", "Croatia", "Cyprus",
+        "Czechia", "Denmark", "Egypt", "Estonia", "Finland", "France", "Germany", "Greece", "Hungary", "Iceland", "India", "Indonesia",
+        "Ireland", "Israel", "Italy", "Japan", "Kenya", "Latvia", "Lithuania", "Luxembourg", "Malta", "Mexico", "Morocco", "Netherlands",
+        "New Zealand", "Norway", "Peru", "Poland", "Portugal", "Romania", "Slovakia", "Slovenia", "South Africa", "South Korea", "Spain",
+        "Sweden", "Switzerland", "Türkiye", "Ukraine", "United Kingdom", "United States", "Uruguay", "Vietnam",
+    ];
+
+    private sealed record Album(int Id, string Title);
+
+    private sealed class Order
+    {
+        [Required(ErrorMessage = "Choose a format")]
+        public string? Format { get; set; }
+
+        [Required(ErrorMessage = "A price is required"), Range(0.01, 1000, ErrorMessage = "Between 0.01 and 1000")]
+        public decimal? Price { get; set; }
+
+        [Required(ErrorMessage = "Choose an album")]
+        public int? AlbumId { get; set; }
+
+        public string? AlbumTitle { get; set; }
+
+        public IReadOnlyList<string> Extras { get; set; } = [];
+
+        public IReadOnlyList<int> RelatedAlbumIds { get; set; } = [1];
+
+        public Dictionary<int, string> RelatedAlbumTitles { get; } = new() { [1] = "For Those About To Rock We Salute You" };
+
+        public bool? Gift { get; set; }
+    }
+
+    private static readonly string[] Extras = ["Booklet", "Poster", "Signed sleeve", "Download code", "Slipcase", "Numbered edition"];
+
+    private readonly Order _order = new();
+    private bool _saved;
+
+    // A value kept by name: the inputs bind to its Value, and the edit context knows the field as the holder and "Value"
+    private sealed class Holder<T>
+    {
+        public T? Value { get; set; }
+    }
+
+    private readonly Dictionary<string, object> _fields = new()
+    {
+        ["Shipping"] = new Holder<string> { Value = "Standard" },
+        ["Cost"] = new Holder<decimal?> { Value = 4.90m },
+        ["Country"] = new Holder<string>(),
+        ["Insured"] = new Holder<decimal?>(),
+    };
+    private EditContext _byName = null!;
+    private ValidationMessageStore _byNameErrors = null!;
+    private bool _checked;
+
+    private Holder<string> Shipping => (Holder<string>)_fields["Shipping"];
+    private Holder<decimal?> Cost => (Holder<decimal?>)_fields["Cost"];
+    private Holder<string> Country => (Holder<string>)_fields["Country"];
+    private Holder<decimal?> Insured => (Holder<decimal?>)_fields["Insured"];
+
+    private sealed class ShipTo
+    {
+        [Required(ErrorMessage = "Choose a country")]
+        public string? Country { get; set; }
+
+        public decimal? Amount { get; set; }
+    }
+
+    private DialogBox _dialog = null!;
+    private Popup _popup = null!;
+    private string? _popupCountry;
+    private IReadOnlyList<string> _popupExtras = [];
+    private readonly ShipTo _shipTo = new();
+
+    protected override void OnInitialized()
+    {
+        _byName = new(_fields);
+        _byNameErrors = new(_byName);
+        _byName.OnFieldChanged += (_, e) => FieldChanged(e.FieldIdentifier);
+        _byName.OnValidationRequested += (_, _) => Check();
+    }
+
+    private async Task<IReadOnlyList<Album>> SearchAlbumsAsync(string text, CancellationToken cancellationToken)
+    {
+        await using ChinookContext db = await DbFactory.CreateDbContextAsync(cancellationToken);
+        return await db.Albums.Where(a => EF.Functions.Like(a.Title, $"%{text}%")).OrderBy(a => a.Title).Take(101)
+            .Select(a => new Album(a.AlbumId, a.Title)).ToListAsync(cancellationToken);
+    }
+
+    private static FieldIdentifier FieldOf(object holder) => new(holder, nameof(Holder<string>.Value));
+
+    // the page's own rule: the cost follows the shipping
+    private void FieldChanged(FieldIdentifier field)
+    {
+        _checked = false;
+        _byNameErrors.Clear(field);
+        if (ReferenceEquals(field.Model, Shipping))
+            Cost.Value = Shipping.Value switch { "Express" => 12.50m, "Pickup" => 0m, _ => 4.90m };
+        _byName.NotifyValidationStateChanged();
+        StateHasChanged();
+    }
+
+    // the page's own checks, asked by the form's submit
+    private void Check()
+    {
+        _byNameErrors.Clear();
+        if (Shipping.Value == null)
+            _byNameErrors.Add(FieldOf(Shipping), "Choose how to ship");
+        if (Country.Value == null)
+            _byNameErrors.Add(FieldOf(Country), "Choose a country");
+        _byName.NotifyValidationStateChanged();
+    }
+
+    private void SetFromCode()
+    {
+        Shipping.Value = "Express";
+        Cost.Value = 12.50m;
+        Country.Value = "Italy";
+        Insured.Value = 1500m;
+        _checked = false;
+        _byNameErrors.Clear();
+        _byName.NotifyValidationStateChanged();
+    }
+}

@@ -39,6 +39,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 | `Glazor.Grds.Props` | Expression helpers used by the push-down machinery |
 | `Glazor.Misc` | Dialogs, overlays, input helpers, behaviours, `LoggerSupport` |
 | `Glazor.Tabs` | `Tabs` and `Tab` |
+| `Glazor.Inputs` | Form inputs — `InputChoice`, `InputAmount`, `InputCombo` and `InputMultiCombo`: see [Inputs](inputs.md) |
 
 The grid components form a small hierarchy: `AGrid<T>` holds the rendering and navigation core,
 `ADataGrid<T>` adds filtering, layout and mementos, and `Grigliaria<T>` is the concrete grid.
@@ -202,7 +203,9 @@ It uses CSS anchor positioning, so the caller supplies the anchor through `Style
 | `OnClose` | `EventCallback` | — | Raised on any close. |
 | any other attribute | | | Goes on the `<dialog>`: `aria-label`, `role`, `data-*`. A `class` or `style` attribute sets the `Class` or `Style` parameter. |
 
-Only one `Popup` is open at a time — showing one closes the previous.
+Showing a `Popup` closes the popups open beside it. One inside another's content, a combo's list in a popup of the page,
+opens over it and leaves it open: Esc, or a press outside, then closes the inner one first, and a popup that closes takes
+those inside it along.
 
 `ShowAsync(x, y)` opens it at a point instead of an anchor, such as a mouse event's `ClientX` and `ClientY`, in CSS pixels
 from the viewport's top left; where it would cross the right or bottom edge it opens to the left of, or above, the point. The
@@ -505,6 +508,10 @@ cell's left edge at the press; the grid shows that as a size of its own, out of 
 travelled a few pixels, one at a time. `OnCommit` keeps the size shown, and `OnCancel` puts back the one the drag started
 from.
 
+The two are the grid's own, public because Razor makes components public, and so are the records their callbacks take,
+`ColumnDrag.DropEvent` and `ColumnSizer.SizeEvent`: a host turns them on and off with `ColumnDragEnabled` and
+`ColumnResizeEnabled`.
+
 ## Localization
 
 The texts the components show — button titles, dialog labels, the column menu entries — come from
@@ -548,7 +555,7 @@ formatting, as before.
 ## Theming
 
 Every colour the components use, and every icon they draw, is a `--glazor-*` custom property declared on `:root` in
-`glazor.css` with its light default. The stylesheets use nothing else: the grid, the dialogs, the popups, the clamper, the
+`glazor.css` with its default, the classic theme's. The stylesheets use nothing else: the grid, the dialogs, the popups, the clamper, the
 validation message, the spinner and the tabs all read the properties, and the icons are SVG masks filled with the
 element's colour, so a theme reaches them too. There are no images.
 
@@ -559,10 +566,10 @@ A dark theme ships in the package. Link it after `glazor.css` to turn every Glaz
 <link href="_content/Glazor/glazor-dark.css" rel="stylesheet" />
 ```
 
-Two more light themes ship beside it, linked the same way in its place. `glazor-paper.css` has warm neutrals, ink blue
+Two light themes ship beside it, linked the same way in its place. `glazor-paper.css` has warm neutrals, ink blue
 for the current row and the main buttons and small capitals in the header. It sets the properties below and adds a rule
 or two on the components' own `glazor` classes; the page's background stays yours (`#f7f3ea` suits it).
-`glazor-very-light.css` is white with near-white greys, a soft blue for the current row and the main buttons and amber
+`glazor-light.css` is white with near-white greys, a soft blue for the current row and the main buttons and amber
 for the accents; it sets the properties only, for a page with a white background.
 
 To follow the user's preference, or to theme a part of the page, copy its block under a media query or an ancestor's
@@ -575,7 +582,7 @@ selector in your own stylesheet; a property set on an ancestor wins over the `:r
 .dark-panel { --glazor-row-odd-bg: #1e2126; --glazor-row-even-bg: #23272d; /* ... */ }
 ```
 
-The properties, with their light defaults in `glazor.css` and their dark values in `glazor-dark.css`:
+The properties, with their classic defaults in `glazor.css` and their dark values in `glazor-dark.css`:
 
 | Group | Properties |
 | --- | --- |

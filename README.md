@@ -30,6 +30,7 @@ needs: see [Getting started](https://github.com/gse-srl/Glazor/blob/main/docs/ge
 | **[Grigliaria](https://github.com/gse-srl/Glazor/blob/main/docs/grigliaria.md)** | The data grid in depth — columns, filters, layout, keyboard, templates |
 | **[Data models](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md)** | `GridModel`, `DataGridModel`, `EFDataGridModel`, editing |
 | **[Architecture & components](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md)** | Namespaces, and the `Popup`/`DialogBox`/`Spinner`/`Tabs` family |
+| **[Inputs](https://github.com/gse-srl/Glazor/blob/main/docs/inputs.md)** | Form inputs: `InputChoice`, `InputAmount`, `InputCombo` and `InputMultiCombo` |
 | **[AI skill](https://github.com/gse-srl/Glazor/blob/main/.claude/skills/glazor/SKILL.md)** | For Claude Code: how to use Glazor, the gotchas included |
 
 To use the skill in your own project, copy the `.claude/skills/glazor` folder into your project's `.claude/skills/`,
@@ -59,12 +60,17 @@ taken from the tag that matches your Glazor version. Its code samples are compil
 `Popup`, `DialogBox`, `Spinner`, `Tabs`, `TriStateCheckbox`, `Clamper`, `KeyAction`, `MouseAction`,
 `ResizeObserver`, `TouchScroller`, `Scroller`.
 
+**Form inputs**
+
+`InputChoice`, `InputAmount`, `InputCombo`, `InputMultiCombo`: Blazor inputs for an `EditForm`, bound with `@bind-Value`
+as `InputText` is. See [Inputs](https://github.com/gse-srl/Glazor/blob/main/docs/inputs.md).
+
 **Localized** — the components' own texts come in English and Italian and follow the current UI culture; a host
 registers an `IGlazorTexts` for other wording or languages. See
 [Architecture › Localization](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md#localization).
 
 **Themable** — every colour and icon is a `--glazor-*` custom property; a dark theme ships as `glazor-dark.css`,
-light ones as `glazor-paper.css` and `glazor-very-light.css`, and a host redefines the properties for its own. No
+light ones as `glazor-paper.css` and `glazor-light.css`, and a host redefines the properties for its own. No
 images and no icon font: every icon is an SVG mask that takes the theme's colours. See
 [Architecture › Theming](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md#theming).
 

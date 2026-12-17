@@ -7,7 +7,8 @@
   <ItemGroup Label="Library">
     <!-- Below 4.0, whose new API the spill does not use: a host resolving 4.x gets NU1608 at restore, not a failure at the first spill -->
     <PackageVersion Include="MessagePack" Version="[3.1.12,4.0.0)" />
-    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.8" />
+    <!-- The first patch whose Microsoft.Extensions.Validation is clear of GHSA-rqwp-67g9-2w53: below it a class library that references Glazor gets NU1903 -->
+    <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
     <!-- The lowest EF Core 10 a host may have: the package needs no later patch. The tests run on the one the SQLite provider brings. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
   </ItemGroup>

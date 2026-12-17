@@ -399,8 +399,10 @@ public class JsModuleTests
     }
 
     /// <summary>
-    /// One popup is open at a time: showing one closes the one open before it, but not itself. Shown at a point, a popup that
-    /// would cross the right or bottom edge opens to the left of, or above, the point, and never past the top left corner.
+    /// Showing a popup closes the one open beside it, but not itself, and not a popup it is inside: a combo's list in a host's
+    /// popup opens over it, another list of the same popup closes the first, and a popup that closes, by code or by the
+    /// browser, takes the list inside it along. Shown at a point, a popup that would cross the right or bottom edge opens to
+    /// the left of, or above, the point, and never past the top left corner.
     /// </summary>
     [Test]
     public void PopupClosesTheOtherAndStaysInTheViewportTest()
@@ -408,6 +410,12 @@ public class JsModuleTests
         JsonElement result = RunProbe("PopupShow.mjs", Path.Combine("Misc", "Popup.razor.js"));
         Assert.Multiple(() =>
         {
+            Assert.That(result.GetProperty("listOverItsHost").GetString(), Is.EqualTo("open,open"));
+            Assert.That(result.GetProperty("otherListOfTheHost").GetString(), Is.EqualTo("open,closed,open"), "host, list, other list");
+            Assert.That(result.GetProperty("popupBeside").GetString(), Is.EqualTo("closed,closed,open"), "host, other list, the popup beside");
+            Assert.That(result.GetProperty("hostClosedByCode").GetString(), Is.EqualTo("closed,closed"));
+            Assert.That(result.GetProperty("hostClosedByTheBrowser").GetString(), Is.EqualTo("closed,closed"));
+            Assert.That(result.GetProperty("afterItsHostClosed").GetString(), Is.EqualTo("closed,open"), "list, the popup beside");
             Assert.That(result.GetProperty("first").GetProperty("open").GetBoolean(), Is.False, "closed by the second");
             Assert.That(result.GetProperty("first").GetProperty("closes").GetInt32(), Is.EqualTo(1));
             Assert.That(result.GetProperty("second").GetProperty("open").GetBoolean(), Is.True, "shown again, still open");
@@ -425,7 +433,9 @@ public class JsModuleTests
 
     /// <summary>
     /// Where the browser has no closedby on a dialog, a popup closes itself as its closedby asks: "any" on Esc and on a press
-    /// outside, "closerequest" on Esc only, as DialogBox does for a non-modal dialog, and "none" never.
+    /// outside, "closerequest" on Esc only, as DialogBox does for a non-modal dialog, and "none" never. Of a popup and a list
+    /// inside it, Esc closes the list first; a press in the list closes neither, and one outside the list, in the popup or
+    /// outside both, closes the list alone, as the browser's own closedby does: the popup goes at the next.
     /// </summary>
     [Test]
     public void PopupFollowsItsClosedByWhereTheBrowserDoesNotTest()
@@ -438,6 +448,14 @@ public class JsModuleTests
             Assert.That((Closed("closerequest", "escape"), Closed("closerequest", "pressOutside")), Is.EqualTo((true, false)), "closerequest");
             Assert.That((Closed("none", "escape"), Closed("none", "pressOutside")), Is.EqualTo((false, false)), "none");
             Assert.That(result.GetProperty("listenersLeft").GetInt32(), Is.Zero, "every listener removed on close");
+            JsonElement stacked = result.GetProperty("stacked");
+            Assert.That(stacked.GetProperty("firstEscape").GetString(), Is.EqualTo("open,closed"), "host, list");
+            Assert.That(stacked.GetProperty("secondEscape").GetString(), Is.EqualTo("closed,closed"));
+            Assert.That(stacked.GetProperty("pressInTheList").GetString(), Is.EqualTo("open,open"));
+            Assert.That(stacked.GetProperty("pressInTheHost").GetString(), Is.EqualTo("open,closed"));
+            Assert.That(stacked.GetProperty("pressOutsideBoth").GetString(), Is.EqualTo("open,closed"), "the list alone");
+            Assert.That(stacked.GetProperty("secondPressOutside").GetString(), Is.EqualTo("closed,closed"));
+            Assert.That(stacked.GetProperty("listenersLeft").GetInt32(), Is.Zero, "every listener removed on close");
         });
     }
 
@@ -569,6 +587,90 @@ public class JsModuleTests
             Assert.That(Flag("label", "swallowed"), Is.False);
             foreach (JsonProperty gesture in result.EnumerateObject())
                 Assert.That(gesture.Value.GetProperty("clean").GetBoolean(), Is.True, $"{gesture.Name}: the class is gone, no call left in flight");
+        });
+    }
+
+    /// <summary>
+    /// The arrows move the combo's active option beyond what its list shows: the list scrolls just enough to show it, up to its
+    /// top or down to its bottom, and stays put for one in view. An option or a list a later render took out is skipped.
+    /// </summary>
+    [Test]
+    public void ComboRevealsItsActiveOptionTest()
+    {
+        JsonElement result = RunProbe("InputComboReveal.mjs", Path.Combine("Inputs", "InputCombo.razor.js"));
+        Assert.Multiple(() =>
+        {
+            Assert.That(result.GetProperty("inView").GetInt32(), Is.Zero, "already shown");
+            Assert.That(result.GetProperty("below").GetInt32(), Is.EqualTo(60), "its bottom, 120, at the bottom of a list 60 high");
+            Assert.That(result.GetProperty("stillInView").GetInt32(), Is.EqualTo(60));
+            Assert.That(result.GetProperty("above").GetInt32(), Is.EqualTo(20), "its top at the top");
+            Assert.That(result.GetProperty("last").GetInt32(), Is.EqualTo(140));
+            Assert.That(result.GetProperty("optionGone").GetString(), Is.EqualTo("ok"));
+            Assert.That(result.GetProperty("listGone").GetString(), Is.EqualTo("ok"));
+            Assert.That(result.GetProperty("afterGone").GetInt32(), Is.EqualTo(140), "nothing moved");
+        });
+    }
+
+    /// <summary>
+    /// One listener takes the keys of every combo's box, so a box registers none: Enter and the arrows open the list and are kept
+    /// from a handler around the box; characters open it too, with one click however many are typed while it opens, and reach the
+    /// search box when it gets the focus; Esc, Tab, Space and a key with Ctrl are left alone, as is a disabled box.
+    /// </summary>
+    [Test]
+    public void ComboBoxKeysOpenTheListAndCarryWhatWasTypedTest()
+    {
+        JsonElement result = RunProbe("InputComboKeys.mjs", Path.Combine("Inputs", "InputCombo.razor.js"));
+        string Text(string scenario, string name) => result.GetProperty(scenario).GetProperty(name).GetString()!;
+        int Number(string scenario, string name) => result.GetProperty(scenario).GetProperty(name).GetInt32();
+        string[] Texts(string scenario, string name) => result.GetProperty(scenario).GetProperty(name).EnumerateArray().Select(e => e.GetString()!).ToArray();
+        Assert.Multiple(() =>
+        {
+            Assert.That(Text("enter", "key"), Is.EqualTo("taken"), "prevented and stopped: nothing around the box sees it");
+            Assert.That(Number("enter", "clicks"), Is.EqualTo(1));
+            Assert.That(Texts("arrows", "keys"), Is.EqualTo(new[] { "taken", "taken" }));
+            Assert.That(Number("arrows", "clicks"), Is.EqualTo(1), "the second key finds the list opening");
+            Assert.That(Texts("typing", "keys"), Is.EqualTo(new[] { "taken", "taken", "taken" }));
+            Assert.That(Number("typing", "clicks"), Is.EqualTo(1), "one click for the three characters: a second would close the list");
+            Assert.That(Text("typing", "search"), Is.EqualTo("ita"), "every character typed while the list opened");
+            Assert.That(Texts("typing", "events"), Is.EqualTo(new[] { "input" }), "told once to the component");
+            Assert.That(Number("neverOpened", "clicks"), Is.EqualTo(1));
+            Assert.That(Text("neverOpened", "search"), Is.Empty, "typed for a list that did not open: dropped");
+            Assert.That(Texts("neverOpened", "events"), Is.Empty);
+            Assert.That(Number("alreadyOpen", "clicks"), Is.Zero, "no click that would close an open list");
+            Assert.That(Text("alreadyOpen", "search"), Is.Empty);
+            Assert.That(Text("named", "search"), Is.EqualTo("Album, Search"), "the box's name before the search box's own, said once");
+            Assert.That(Text("named", "dialog"), Is.EqualTo("Album"), "the label's hidden mark left out");
+            Assert.That(Text("named", "list"), Is.EqualTo("Album"));
+            foreach (JsonProperty key in result.GetProperty("left").EnumerateObject())
+                Assert.That(key.Value.GetString(), Is.EqualTo("left"), key.Name);
+            Assert.That(result.GetProperty("disabledClicks").GetInt32(), Is.Zero);
+        });
+    }
+
+    /// <summary>
+    /// The keypad's decimal key types a point on any keyboard: in an amount input whose culture writes a comma it writes the
+    /// comma, as if typed, and where the browser cannot type for it the text is changed in place and the component told. The
+    /// main keyboard's point, the key with NumLock off or with Ctrl, an input whose separator is the point and a read-only one
+    /// are left alone.
+    /// </summary>
+    [Test]
+    public void InputAmountKeypadDecimalKeyWritesTheSeparatorTest()
+    {
+        JsonElement result = RunProbe("InputAmountKeypad.mjs", Path.Combine("Inputs", "InputAmount.razor.js"));
+        bool Prevented(string scenario) => result.GetProperty(scenario).GetProperty("prevented").GetBoolean();
+        string Text(string scenario, string name) => result.GetProperty(scenario).GetProperty(name).GetString()!;
+        Assert.Multiple(() =>
+        {
+            Assert.That(Prevented("keypadPoint"), Is.True, "the point is not typed");
+            Assert.That(Text("keypadPoint", "inserted"), Is.EqualTo("insertText:,"), "the separator is, as if typed");
+            foreach (string scenario in new[] { "mainPoint", "numLockOff", "withCtrl", "separatorIsThePoint", "keypadAlreadyComma", "readOnly", "notAnInput" })
+            {
+                Assert.That(Prevented(scenario), Is.False, scenario);
+                Assert.That(Text(scenario, "inserted"), Is.Empty, scenario);
+            }
+            Assert.That(Prevented("withoutInsertText"), Is.True);
+            Assert.That(Text("withoutInsertText", "value"), Is.EqualTo("12,"), "written in place at the caret");
+            Assert.That(result.GetProperty("withoutInsertText").GetProperty("events").EnumerateArray().Select(e => e.GetString()), Is.EqualTo(new[] { "input" }));
         });
     }
 }

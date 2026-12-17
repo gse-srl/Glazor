@@ -1,6 +1,6 @@
 ﻿/* The library's elements carry the class "glazor" beside their own, and every rule here requires it, so a host's .popup,
    .dialog, .disabled or .message-icon rules and these do not meet. The one exception is :root, which holds only the
-   --glazor-* custom properties: every colour the components use and every icon they draw, with the light defaults. A
+   --glazor-* custom properties: every colour the components use and every icon they draw, with the classic theme's values. A
    theme redefines them, glazor-dark.css for the whole page or a host's own rule on an ancestor for a part of it. */
 :root {
     --glazor-color-scheme: light;
@@ -500,10 +500,11 @@ dialog.glazor.message-popup {
     text-align: start;   /* not the alignment of the cell it is rendered in */
 }
 
-/* a disc with a cross cut out, in the icon's colour over a disc of the background colour, which shows through the cross */
+/* a disc with a cross cut out, in the icon's colour over a disc of the background colour, which shows through the cross; the
+   cross is a grid item in the icon's one cell, so the icon sets no position and a host's class can place it (absolute, in
+   the corner of its input) */
 i.glazor.message-icon {
-    display: inline-block;
-    position: relative;
+    display: inline-grid;
     width: 1em;
     height: 1em;
     vertical-align: -0.125em;
@@ -512,8 +513,7 @@ i.glazor.message-icon {
 }
 i.glazor.message-icon::before {
     content: "";
-    position: absolute;
-    inset: 0;
+    grid-area: 1 / 1;
     background-color: currentColor;
     -webkit-mask: var(--glazor-icon-error) center / contain no-repeat;
     mask: var(--glazor-icon-error) center / contain no-repeat;
@@ -678,4 +678,270 @@ i.glazor.row-errors {
 table.glazor.grigliaria tr.edited > td.data[tabindex="0"]:focus {
     outline: 2px solid var(--glazor-editor-focus, var(--glazor-primary-bg));
     outline-offset: -2px;
+}
+
+/* The inputs of Glazor.Inputs. They take the editors' properties, --glazor-editor-bg, -border and -focus, each with the
+   fallback an editor in a grid has, so a theme, or a host that maps them to its own framework's, reaches both. */
+
+/* a box the user types in, or one that opens a list: the amount input, the combo and its search box */
+.glazor.input-box {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 3px 7px;
+    font: inherit;
+    color: inherit;
+    color-scheme: var(--glazor-color-scheme);
+    background: var(--glazor-editor-bg, var(--glazor-popup-bg));
+    border: 1px solid var(--glazor-editor-border, var(--glazor-header-border));
+    border-radius: 6px;
+    transition: border-color 0.15s, box-shadow 0.15s;
+}
+.glazor.input-box:focus {
+    outline: none;
+    border-color: var(--glazor-editor-focus, var(--glazor-primary-bg));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--glazor-editor-focus, var(--glazor-primary-bg)) 25%, transparent);
+}
+.glazor.input-box.invalid {
+    border-color: var(--glazor-message-border);
+}
+.glazor.input-box:disabled,
+.glazor.input-box.disabled {
+    color: var(--glazor-no-data-fg);
+    cursor: default;
+}
+
+.glazor.input-box.input-amount {
+    text-align: right;
+}
+
+/* The combo: the box is the anchor of its list, a popup under it at least as wide */
+.glazor.input-combo {
+    position: relative;
+    display: flex;
+    min-width: 0;
+}
+.glazor.input-combo .glazor.combo-button {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-height: 1.9em;
+    text-align: left;
+    cursor: pointer;
+}
+.glazor.input-combo .glazor.combo-button:disabled {
+    cursor: default;
+}
+.glazor.input-combo.clearable .glazor.combo-button {
+    padding-right: 26px;
+}
+.glazor.input-combo .glazor.combo-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+/* not "placeholder": Bootstrap styles that class as a grey loading block */
+.glazor.input-combo .glazor.combo-text.combo-placeholder {
+    color: var(--glazor-no-data-fg);
+}
+.glazor.icon.combo-arrow {
+    --icon: var(--glazor-icon-scroll-down);
+    flex: 0 0 auto;
+    width: 10px;
+    height: 10px;
+}
+.glazor.icon.combo-cross {
+    --icon: var(--glazor-icon-cancel);
+    width: 10px;
+    height: 10px;
+}
+.glazor.input-combo.clearable .glazor.icon.combo-arrow {
+    visibility: hidden;
+}
+.glazor.input-combo .glazor.combo-clear {
+    position: absolute;
+    top: 50%;
+    right: 5px;
+    transform: translateY(-50%);
+    display: inline-flex;
+    padding: 4px;
+    border: none;
+    border-radius: 4px;
+    background: none;
+    color: var(--glazor-no-data-fg);
+    cursor: pointer;
+}
+.glazor.input-combo .glazor.combo-clear:hover {
+    background: var(--glazor-popup-hover-bg);
+}
+dialog.glazor.combo-popup {
+    box-sizing: border-box;
+    max-width: 90vw;
+    padding: 4px;
+    border: 1px solid var(--glazor-popup-border);
+}
+dialog.glazor.combo-popup .glazor.combo-list {
+    position: relative;
+    max-height: 16em;
+    margin-top: 4px;
+    overflow-y: auto;
+}
+dialog.glazor.combo-popup .glazor.combo-option {
+    padding: 3px 8px;
+    border-radius: 4px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: pointer;
+}
+dialog.glazor.combo-popup .glazor.combo-option:hover {
+    background: var(--glazor-popup-hover-bg);
+}
+dialog.glazor.combo-popup .glazor.combo-option.active {
+    background: var(--glazor-row-current-bg);
+}
+dialog.glazor.combo-popup .glazor.combo-option.selected {
+    font-weight: 600;
+}
+/* The combo of several choices: each item of the list has a tick, and the box shows the choices as one line of text or,
+   with Chips, each in a box of its own on as many lines as they take */
+.glazor.input-combo.multi .glazor.combo-chips {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px;
+}
+.glazor.input-combo.multi .glazor.combo-chip {
+    max-width: 100%;
+    padding: 0 6px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    background: var(--glazor-popup-hover-bg);
+    border: 1px solid var(--glazor-popup-border);
+    border-radius: 4px;
+}
+dialog.glazor.combo-popup .glazor.combo-list.multi .glazor.combo-option {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+dialog.glazor.combo-popup .glazor.combo-list.multi .glazor.combo-option-text {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+dialog.glazor.combo-popup .glazor.combo-option.refused {
+    color: var(--glazor-no-data-fg);
+    cursor: default;
+}
+dialog.glazor.combo-popup .glazor.combo-check {
+    position: relative;
+    flex: 0 0 auto;
+    box-sizing: border-box;
+    width: 1em;
+    height: 1em;
+    background: var(--glazor-editor-bg, var(--glazor-popup-bg));
+    border: 1px solid var(--glazor-editor-border, var(--glazor-header-border));
+    border-radius: 3px;
+}
+dialog.glazor.combo-popup .glazor.combo-check.checked {
+    background: var(--glazor-primary-bg);
+    border-color: var(--glazor-primary-bg);
+}
+/* the tick: two sides of a rectangle, turned */
+dialog.glazor.combo-popup .glazor.combo-check.checked::after {
+    content: "";
+    position: absolute;
+    top: 8%;
+    left: 30%;
+    width: 30%;
+    height: 60%;
+    border: solid var(--glazor-primary-fg);
+    border-width: 0 2px 2px 0;
+    transform: rotate(45deg);
+}
+dialog.glazor.combo-popup .glazor.combo-note {
+    padding: 3px 8px;
+    font-size: 0.85em;
+    color: var(--glazor-no-data-fg);
+}
+
+.glazor.input-choice {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 4px 14px;
+}
+.glazor.input-choice.vertical {
+    flex-direction: column;
+}
+.glazor.input-choice .glazor.choice {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    cursor: pointer;
+}
+.glazor.input-choice .glazor.choice.disabled {
+    color: var(--glazor-no-data-fg);
+    cursor: default;
+}
+.glazor.input-choice .glazor.choice input {
+    margin: 0;
+    accent-color: var(--glazor-editor-focus, var(--glazor-primary-bg));
+}
+.glazor.input-choice.invalid .glazor.choice input {
+    outline: 1px solid var(--glazor-message-border);
+    outline-offset: 1px;
+}
+/* as buttons: the radio button stays in the page, for the keyboard and a screen reader, and out of sight */
+.glazor.input-choice.buttons {
+    gap: 0;
+}
+.glazor.input-choice.buttons .glazor.choice {
+    position: relative;
+    padding: 3px 12px;
+    background: var(--glazor-editor-bg, var(--glazor-popup-bg));
+    border: 1px solid var(--glazor-editor-border, var(--glazor-header-border));
+    margin-left: -1px;
+}
+.glazor.input-choice.buttons .glazor.choice:first-child {
+    margin-left: 0;
+    border-top-left-radius: 6px;
+    border-bottom-left-radius: 6px;
+}
+.glazor.input-choice.buttons .glazor.choice:last-child {
+    border-top-right-radius: 6px;
+    border-bottom-right-radius: 6px;
+}
+.glazor.input-choice.buttons.vertical .glazor.choice {
+    margin-left: 0;
+    margin-top: -1px;
+    border-radius: 0;
+}
+.glazor.input-choice.buttons .glazor.choice input {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    outline: none;
+}
+.glazor.input-choice.buttons .glazor.choice.selected {
+    z-index: 1;
+    color: var(--glazor-primary-fg);
+    background: var(--glazor-primary-bg);
+    border-color: var(--glazor-primary-bg);
+}
+.glazor.input-choice.buttons .glazor.choice:hover:not(.selected):not(.disabled) {
+    background: var(--glazor-popup-hover-bg);
+}
+.glazor.input-choice.buttons .glazor.choice:focus-within {
+    z-index: 2;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--glazor-editor-focus, var(--glazor-primary-bg)) 25%, transparent);
+}
+.glazor.input-choice.buttons.invalid .glazor.choice:not(.selected) {
+    border-color: var(--glazor-message-border);
 }

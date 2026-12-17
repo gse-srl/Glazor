@@ -108,12 +108,14 @@ In `_Imports.razor`:
 ```razor
 @using Glazor.Grds
 @using Glazor.Grds.Decs
+@using Glazor.Inputs
 @using Glazor.Misc
 @using Glazor.Tabs
 ```
 
 `Glazor.Grds.Decs` holds the cell components a template reuses, `DefaultCell`, `DefaultTreeCell` and `DefaultMultiSelCell` among
-them: without it a template that names one builds with only warning RZ10012, and the cell renders empty.
+them: without it a template that names one builds with only warning RZ10012, and the cell renders empty. `Glazor.Inputs` holds
+the [form inputs](inputs.md), which without it render nothing in the same way.
 
 `Glazor.Grds.Mdls` (models) and `Glazor.EntityFrameworkCore` (the EF Core models, named like their package) are usually imported per-file in
 code-behind rather than globally.

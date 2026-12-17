@@ -192,4 +192,12 @@ public static class TextKeys
     public const string Column = "Column";
     /// <summary>English: "Close".</summary>
     public const string Close = "Close";
+    /// <summary>English: "Not a number".</summary>
+    public const string NotANumber = "NotANumber";
+    /// <summary>English: "Search".</summary>
+    public const string Search = "Search";
+    /// <summary>English: "No match".</summary>
+    public const string NoMatch = "NoMatch";
+    /// <summary>English: "Type to see the others".</summary>
+    public const string TypeToNarrow = "TypeToNarrow";
 }

@@ -3,6 +3,7 @@ using Glazor.Misc;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
+using System.Text.RegularExpressions;
 
 namespace Glazor.Tests;
 
@@ -212,5 +213,18 @@ public class PopupValidationMessageTests
             await cut.InvokeAsync(editContext.NotifyValidationStateChanged);
             Assert.That(message.RenderRequests, Is.Zero);
         }
+    }
+
+    /// <summary>
+    /// A host places the icon with its own class, absolute in the corner of the input: a position in the library's rule, which
+    /// has two classes, beats a host rule of one class, and the icon fell under the input on a line of its own.
+    /// </summary>
+    [Test]
+    public void TheIconRuleLeavesThePositionToTheHostTest()
+    {
+        string css = File.ReadAllText(Path.Combine(RepoRoot.Dir, "Glazor", "wwwroot", "glazor.css"));
+        Match rule = Regex.Match(css, @"^i\.glazor\.message-icon \{(.*?)\}", RegexOptions.Singleline | RegexOptions.Multiline);
+        Assert.That(rule.Success, Is.True, "the icon's rule in glazor.css");
+        Assert.That(rule.Groups[1].Value, Does.Not.Match(@"(^|[;\s])position\s*:"), "the icon's rule sets a position");
     }
 }

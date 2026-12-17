@@ -1,0 +1,10 @@
+@namespace Glazor.Inputs
+@using Microsoft.AspNetCore.Components.Forms
+@inherits InputNumber<decimal?>
+
+@* InputNumber's own markup is an input of type number, which shows no separated thousands: a text field takes its place,
+   bound on change as that is. The attributes set after the host's own win. *@
+<input @attributes="AdditionalAttributes" @ref="Element" type="text" inputmode="decimal" autocomplete="off"
+       name="@NameAttributeValue" class="glazor input-box input-amount @CssClass"
+       placeholder="@Placeholder" data-glazor-decimal="@KeypadSeparator"
+       @bind-value="CurrentValueAsString" />
