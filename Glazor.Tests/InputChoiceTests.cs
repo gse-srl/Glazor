@@ -278,6 +278,36 @@ public class InputChoiceTests
     }
 
     /// <summary>
+    /// Choices drawn in a loop bind the same expression text, yet each is a radio group of its own, or a choice in one row would
+    /// change another; a name of the host's own is kept.
+    /// </summary>
+    [TestCase(null)]
+    [TestCase("size")]
+    public void EachChoiceOfALoopIsAGroupOfItsOwnTest(string? hostName)
+    {
+        using BunitContext ctx = NewContext();
+        Answer[] rows = [new() { Choice = "A" }, new() { Choice = "A" }];
+        RenderFragment<EditContext> content = _ => builder =>
+        {
+            foreach (Answer row in rows)
+            {
+                builder.OpenComponent<InputChoice<string, string>>(0);
+                builder.AddAttribute(1, "Items", Items);
+                builder.AddAttribute(2, "Value", row.Choice);
+                builder.AddAttribute(3, "ValueExpression", (Expression<Func<string>>)(() => row.Choice!));
+                if (hostName != null)
+                    builder.AddAttribute(4, "name", hostName + Array.IndexOf(rows, row));
+                builder.CloseComponent();
+            }
+        };
+        var cut = ctx.Render<EditForm>(ps => ps.Add(f => f.Model, rows).Add(f => f.ChildContent, content));
+        string?[] names = [.. cut.FindAll("[role=radiogroup]").Select(g => g.QuerySelectorAll("input").Select(i => i.GetAttribute("name")).Distinct().Single())];
+        Assert.That(names, Is.Unique);
+        if (hostName != null)
+            Assert.That(names, Is.EqualTo(new[] { "size0", "size1" }));
+    }
+
+    /// <summary>
     /// The host's attributes go on the group: its id, and the ARIA ones that name it by a label of the page, a group being no
     /// control a label's "for" can point at, and that name its help and mark it required.
     /// </summary>

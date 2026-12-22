@@ -1,23 +1,14 @@
-﻿using Glazor.Grds.Mdls;
-
-namespace Glazor.Demo.Data;
+﻿namespace Glazor.Demo.Data;
 
 public enum ProductCategory { Tools, Toys, Food, Books, Garden }
 
 public record Product(int Id, string Code, string Name, ProductCategory Category, decimal Price, int? Stock, DateTime Updated, bool Active, string? Notes,
     string Supplier, string Sku, double Weight, string Color, string Size, int Rating, DateOnly Created, bool Discontinued, string Warehouse, string Barcode);
 
-/// <summary>A row of the tree page: the record is the node, as the docs recommend, with the level and the expansion stamped on it.</summary>
-public sealed record PlaceNode(int Id, string Name, int Level, int? ParentId, int Population, double Area, string Capital, string Currency, string Timezone, int Founded, string Code) : ITreeNode
+/// <summary>A row of the tree page: a plain record, as the model keeps the nodes and what is expanded.</summary>
+public sealed record Place(int Id, string Name, int Level, int? ParentId, int Population, double Area, string Capital, string Currency, string Timezone, int Founded, string Code)
 {
-    public bool Expanded { get; set; } = true;
-    public List<PlaceNode> Children { get; } = [];
-
-    bool ITreeNode.IsExpanded() => Expanded;
-    int ITreeNode.GetLevel() => Level;
-    bool ITreeNode.IsLeaf() => Children.Count == 0;
-    bool ITreeNode.IsSubTotal() => false;
-    public bool HasChildren() => Children.Count > 0;
+    public List<Place> Children { get; } = [];
 
     public double Density => Area > 0 ? Math.Round(Population / Area, 1) : 0;
 }
@@ -52,28 +43,28 @@ public static class SampleData
     }
 
     /// <summary>Regions, countries and cities, with a population summed up the tree.</summary>
-    public static List<PlaceNode> Places()
+    public static List<Place> Places()
     {
         Random rnd = new(7);
         int id = 0;
-        List<PlaceNode> roots = [];
+        List<Place> roots = [];
         foreach (string region in new[] { "Europe", "Americas", "Asia" })
         {
             int regionId = ++id;
-            List<PlaceNode> countries = [];
+            List<Place> countries = [];
             foreach (string country in new[] { "North", "South", "East", "West" })
             {
                 int countryId = ++id;
-                List<PlaceNode> cities = [];
+                List<Place> cities = [];
                 for (int k = 1; k <= 3; k++)
-                    cities.Add(new PlaceNode(++id, $"City {k} of {country} {region}", 2, countryId, rnd.Next(10_000, 2_000_000),
+                    cities.Add(new Place(++id, $"City {k} of {country} {region}", 2, countryId, rnd.Next(10_000, 2_000_000),
                         Math.Round(rnd.NextDouble() * 900 + 20, 1), $"Centre {k}", Currencies[rnd.Next(Currencies.Length)], $"UTC+{rnd.Next(0, 12)}", rnd.Next(800, 1950), $"C{id:D3}"));
-                PlaceNode c = new(countryId, $"{country} {region}", 1, regionId, cities.Sum(x => x.Population),
+                Place c = new(countryId, $"{country} {region}", 1, regionId, cities.Sum(x => x.Population),
                     Math.Round(cities.Sum(x => x.Area) * 10, 1), cities[0].Name, cities[0].Currency, cities[0].Timezone, cities.Min(x => x.Founded), $"N{countryId:D3}");
                 c.Children.AddRange(cities);
                 countries.Add(c);
             }
-            PlaceNode r = new(regionId, region, 0, null, countries.Sum(x => x.Population),
+            Place r = new(regionId, region, 0, null, countries.Sum(x => x.Population),
                 Math.Round(countries.Sum(x => x.Area), 1), countries[0].Capital, countries[0].Currency, countries[0].Timezone, countries.Min(x => x.Founded), $"R{regionId:D3}");
             r.Children.AddRange(countries);
             roots.Add(r);

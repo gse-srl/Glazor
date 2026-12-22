@@ -1457,6 +1457,17 @@ public class EFFolderModelTests
         Assert.That(twice.GetHashCode(), Is.EqualTo(once.GetHashCode()));
     }
 
+    /// <summary>A date's offset has a "+", which JSON may write escaped: a path of dates read back is still the same path.</summary>
+    [Test]
+    public void ATreeStateKeyedByDatesEqualsItselfReadBackTest()
+    {
+        NodePath p = new([new DateTimeOffset(2026, 7, 4, 9, 0, 0, TimeSpan.FromHours(1)), new DateTime(2026, 7, 4, 9, 0, 0, DateTimeKind.Local)]);
+        TreeState state = new([p], p);
+        TreeState? back = System.Text.Json.JsonSerializer.Deserialize<TreeState>(System.Text.Json.JsonSerializer.Serialize(state));
+        Assert.That(back, Is.EqualTo(state));
+        Assert.That(back!.GetHashCode(), Is.EqualTo(state.GetHashCode()));
+    }
+
     /// <summary>A plain memento, one saved before the tree memento existed, restores the grid and leaves the folders as they are.</summary>
     [Test]
     public async Task APlainMementoLeavesTheFoldersAsTheyAreTest()

@@ -415,7 +415,8 @@ public class InputComboTests
 
     /// <summary>
     /// The clear button shows only with a value on a combo that is clearable, and takes the choice back: the host hears of it
-    /// by OnCleared, not by OnChosen.
+    /// by OnCleared, not by OnChosen. The button goes with the value, so the box takes the focus: it would fall to the page,
+    /// where Esc does not reach a grid editing the row.
     /// </summary>
     [Test]
     public async Task TheClearButtonTakesTheChoiceBackTest()
@@ -423,14 +424,17 @@ public class InputComboTests
         using BunitContext ctx = NewComboContext();
         var cut = ctx.Render<Host>(ps => ps.Add(h => h.Clearable, true));
         Assert.That(cut.FindAll("button.combo-clear"), Is.Empty, "nothing to clear yet");
+        string? box = cut.Find("button.combo-button").GetAttribute("blazor:elementReference");   // bUnit drops it at the next render
         cut.Instance.Value = "Bari";
         cut.Render();
         var clear = cut.Find("button.combo-clear");
         Assert.That(clear.GetAttribute("aria-label"), Is.EqualTo("Clear"), "an icon button has a name");
         await clear.ClickAsync(new MouseEventArgs());
+        string? focused = ctx.JSInterop.Invocations.LastOrDefault(i => i.Identifier.EndsWith("focus")).Arguments?.OfType<ElementReference>().Single().Id;
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.Changes, Is.EqualTo(new string?[] { null }));
+            Assert.That(focused, Is.Not.Null.And.EqualTo(box), "the box has the focus");
             Assert.That(cut.Instance.Cleared, Is.EqualTo(1));
             Assert.That(cut.Instance.Chosen, Is.Empty, "a clear is no choice");
             Assert.That(cut.FindAll("button.combo-clear"), Is.Empty);

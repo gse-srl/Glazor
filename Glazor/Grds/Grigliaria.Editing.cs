@@ -78,21 +78,6 @@ public partial class Grigliaria<TGridItem>
         rowIdx == GetModel().GetCurrentRow() && (column.GetEditProperty() != null || column.GetEditRenderer() != null)
             ? GetEditContext() : null;
 
-    // The errors no editor of the row shows: whole-row ones, and those of properties with no editor
-    internal IEnumerable<string> RowErrors()
-    {
-        if (GetEditContext() is not { } ctx)
-            return [];
-        HashSet<string> shown = [];
-        foreach (string name in GetColumnsToShow())
-        {
-            IColumn<TGridItem> column = GetModel().GetColumn(GetModel().GetColumnIndex(name));
-            if (column.GetEditRenderer() == null && column.GetEditProperty() is { } p)
-                shown.Add(p.Name);
-        }
-        return ctx.GetValidationMessages().Except(shown.SelectMany(n => ctx.GetValidationMessages(new FieldIdentifier(_editItem!, n))));
-    }
-
     private void DropEditContext()
     {
         _lastEditFocus = null;
@@ -289,7 +274,8 @@ public partial class Grigliaria<TGridItem>
                 return;
             int rowCount = GetModel().GetRowCount();   // a post that drops or adds a row shifts the indexes after it
             await PostAsync();
-            if (IsEditingInPlace || GetModel().GetCurrentRow() != row || GetModel().GetRowCount() != rowCount)
+            if (_cancellationTokenSource.IsCancellationRequested   // disposed: OnPost took the grid off the page
+                || IsEditingInPlace || GetModel().GetCurrentRow() != row || GetModel().GetRowCount() != rowCount)
                 return;
             move();   // at the first or last row the same row is edited again, as PageUp and PageDown do
         }

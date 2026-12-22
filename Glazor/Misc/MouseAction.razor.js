@@ -192,7 +192,8 @@ function MouseHandler(target, dotNetObjRef, methodName, type, shiftKey, ctrlKey,
                 }
             }
             else {
-                ivPendingClick = null;
+                if (type == "dblclick")   // only it takes the place of the click held
+                    ivPendingClick = null;
                 processStroke(stroke, evtTarget, evt.clientX, evt.clientY, wheelDelta);
             }
             return !stroke.cancelBubble() || _cancelBubble(evt);

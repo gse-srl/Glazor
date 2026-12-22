@@ -117,7 +117,7 @@ public class ContractsTests
     [Test]
     public void InMemoryModelsRequireAReferenceTypeItemTest()
     {
-        foreach (Type model in new[] { typeof(AMemGridModel<>), typeof(DataGridModel<>), typeof(GridModel<>), typeof(TreeGridModel<>), typeof(SetDef<>) })
+        foreach (Type model in new[] { typeof(AMemGridModel<>), typeof(DataGridModel<>), typeof(GridModel<>), typeof(TreeGridModel<>), typeof(FolderModel<>), typeof(SetDef<>) })
         {
             Type item = model.GetGenericArguments()[0];
             Assert.That(item.GenericParameterAttributes.HasFlag(GenericParameterAttributes.ReferenceTypeConstraint), Is.True, model.Name);

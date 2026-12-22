@@ -33,7 +33,26 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Directory.Build.props"
             exit 1
           fi
+      # The two SQL Server steps are those of build.yml: without them the tests on SQL Server are skipped
+      - name: Start SQL Server
+        run: |
+          password="Aa1-$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          # 2022-CU28-GDR1-ubuntu-22.04, pinned as the actions are
+          docker run -d --name sqlserver -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" \
+            mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
+          echo "GLAZOR_SQLSERVER=Server=localhost;User Id=sa;Password=$password;TrustServerCertificate=true" >> "$GITHUB_ENV"
       - run: dotnet build Glazor.slnx -c Release
+      - name: Wait for SQL Server
+        run: |
+          for _ in $(seq 60); do
+            if docker logs sqlserver 2>&1 | grep -q "SQL Server is now ready for client connections"; then
+              exit 0
+            fi
+            sleep 2
+          done
+          docker logs sqlserver
+          exit 1
       - run: dotnet test Glazor.Tests/Glazor.Tests.csproj -c Release --no-build
       - run: dotnet pack Glazor/Glazor.csproj -c Release --no-build -o artifacts
       - run: dotnet pack Glazor.EntityFrameworkCore/Glazor.EntityFrameworkCore.csproj -c Release --no-build -o artifacts

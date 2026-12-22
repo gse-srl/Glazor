@@ -38,6 +38,37 @@ internal static class QueryOrder
         return members.Distinct().ToList();
     }
 
+    /// <returns>
+    /// The keys of the query's own order, the first deciding, each with its direction: its last <c>OrderBy</c> and the
+    /// <c>ThenBy</c> calls after it. Null when the rows may not carry what the order read: a <c>Select</c> or a set operation
+    /// after it, a call over another type, a selector over another type than the row's.
+    /// </returns>
+    internal static IReadOnlyList<(LambdaExpression Selector, bool Asc)>? Keys(Expression query, Type rowType)
+    {
+        List<(LambdaExpression Selector, bool Asc)> keys = new();
+        while (query is MethodCallExpression call && call.Arguments.Count > 0 && typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type))
+        {
+            if (IsSetOperation(call) || call.Method.Name is nameof(Queryable.Select)
+                    || !call.Type.IsGenericType || call.Type.GetGenericArguments()[0] != rowType)
+                return null;
+            if (call.Method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending)
+                or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
+            {
+                if (call.Arguments.Count < 2 || StripQuotes(call.Arguments[1]) is not LambdaExpression selector
+                        || selector.Parameters.Count != 1 || selector.Parameters[0].Type != rowType)
+                    return null;
+                keys.Add((selector, call.Method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.ThenBy)));
+                if (call.Method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending))
+                {
+                    keys.Reverse();
+                    return keys;
+                }
+            }
+            query = call.Arguments[0];
+        }
+        return null;
+    }
+
     internal static bool IsSetOperation(MethodCallExpression call) => call.Method.DeclaringType == typeof(Queryable)
         && call.Method.Name is nameof(Queryable.Distinct) or nameof(Queryable.DistinctBy) or nameof(Queryable.Union)
             or nameof(Queryable.UnionBy) or nameof(Queryable.Concat) or nameof(Queryable.Intersect) or nameof(Queryable.IntersectBy)

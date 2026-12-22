@@ -3,57 +3,38 @@
 
 <PageTitle>Glazor demo - Treegliaria</PageTitle>
 <h1>Treegliaria</h1>
-<p>Regions, countries and cities held in memory, with more columns than fit. The page rebuilds the model's flat list each
-    time a node opens or closes.</p>
-<p>Try: click an expander, or press Ctrl+Space to open or close the current node.</p>
+<p>Regions, countries and cities held in memory, in a <code>FolderModel</code>, with more columns than fit. The model keeps the
+    tree: a sort orders each level among siblings, and a filter keeps the parents of every match loaded below them, under a
+    collapsed node too. A country's cities are asked for the first time it opens, and kept from then on.</p>
+<p>Try: click an expander, or press Ctrl+Space to open or close the current node. Sort by Population, Shift+click Founded to
+    add it. Open North Europe, then filter Place on "City 2": North Europe and Europe stay above their city, while the
+    countries never opened go, with no city loaded to match. Filtered on a Population from 10000000, the regions keep their
+    expander with no country below.</p>
 
-<Treegliaria TGridItem="PlaceNode" Model="_tree" Spinner="@Gui.Spinner" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true"
+<Treegliaria TGridItem="Place" Model="_tree" Spinner="@Gui.Spinner" TreeColumn="Name" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true"
              VertResizer="@(GridVertResizers.RowHeight("flex: 1 1 0; min-height: 12rem;", 4, 60))"
              HorzResizer="@(GridHorzResizers.DispUnitWidth(40, 100, 12))">
-    <GridColumn Property="@(x => x.Name)" Name="Name" Label="Place" PreferredSize="30" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Population)" Name="Population" Label="Population" PreferredSize="12" Alignment="Alignment.Right" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Area)" Name="Area" Label="Area (km²)" PreferredSize="12" Alignment="Alignment.Right" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Density)" Name="Density" Label="Density" PreferredSize="10" Alignment="Alignment.Right" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Capital)" Name="Capital" Label="Capital" PreferredSize="18" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Currency)" Name="Currency" Label="Currency" PreferredSize="9" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Timezone)" Name="Timezone" Label="Timezone" PreferredSize="10" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Founded)" Name="Founded" Label="Founded" PreferredSize="8" Alignment="Alignment.Right" Sortable="false" Filterable="false" />
-    <GridColumn Property="@(x => x.Code)" Name="Code" Label="Code" PreferredSize="8" Sortable="false" Filterable="false" />
+    <GridColumn Property="@(x => x.Name)" Name="Name" Label="Place" PreferredSize="30" />
+    <GridColumn Property="@(x => x.Population)" Name="Population" Label="Population" PreferredSize="12" Alignment="Alignment.Right" />
+    <GridColumn Property="@(x => x.Area)" Name="Area" Label="Area (km²)" PreferredSize="12" Alignment="Alignment.Right" />
+    <GridColumn Property="@(x => x.Density)" Name="Density" Label="Density" PreferredSize="10" Alignment="Alignment.Right" />
+    <GridColumn Property="@(x => x.Capital)" Name="Capital" Label="Capital" PreferredSize="18" />
+    <GridColumn Property="@(x => x.Currency)" Name="Currency" Label="Currency" PreferredSize="9" />
+    <GridColumn Property="@(x => x.Timezone)" Name="Timezone" Label="Timezone" PreferredSize="10" />
+    <GridColumn Property="@(x => x.Founded)" Name="Founded" Label="Founded" PreferredSize="8" Alignment="Alignment.Right" />
+    <GridColumn Property="@(x => x.Code)" Name="Code" Label="Code" PreferredSize="8" />
 </Treegliaria>
 
 @code {
     [CascadingParameter] public GuiHelper Gui { get; set; } = null!;
 
-    private readonly List<PlaceNode> _roots = SampleData.Places();
-    private TreeGridModel<PlaceNode> _tree = null!;
+    private readonly List<Place> _roots = SampleData.Places();
+    private FolderModel<Place> _tree = null!;
 
-    protected override void OnInitialized()
+    protected override async Task OnInitializedAsync()
     {
-        _tree = new() { ItemKeyFn = n => n.Id, OnSetExpand = SetExpandAsync };
-        Rebuild();
-    }
-
-    private ValueTask SetExpandAsync(int rowIndex, bool expanded)
-    {
-        PlaceNode node = _tree.GetItem(rowIndex);
-        if (node.Expanded != expanded)
-        {
-            node.Expanded = expanded;
-            Rebuild();
-        }
-        return ValueTask.CompletedTask;
-    }
-
-    private void Rebuild() => _tree.GetData().Set(Flatten(_roots).ToList());
-
-    private static IEnumerable<PlaceNode> Flatten(IEnumerable<PlaceNode> nodes)
-    {
-        foreach (PlaceNode node in nodes)
-        {
-            yield return node;
-            if (node.Expanded)
-                foreach (PlaceNode child in Flatten(node.Children))
-                    yield return child;
-        }
+        _tree = new() { RootsFn = () => _roots, ChildrenFn = p => p.Children, IsFolderFn = p => p.Level < 2, ItemKeyFn = p => p.Id };
+        for (int row = _tree.GetRowCount() - 1; row >= 0; row--)   // the regions open, from the last so the rows above stay put
+            await _tree.SetExpandedAsync(row, true);
     }
 }

@@ -259,4 +259,25 @@ public class EqComparersTests
             Assert.That(ignoringCase.GetHashCode(["a"]), Is.EqualTo(ignoringCase.GetHashCode(["A"])));
         });
     }
+
+    /// <summary>Two sets that compare their items differently are equal or not whichever comes first, a subset never.</summary>
+    [Test]
+    public void SetsOfDifferentComparersCompareAlikeBothWaysTest()
+    {
+        var hashSets = EqComparers.ForHashSet<string>();
+        var sortedSets = EqComparers.ForSortedSet<string>();
+        HashSet<string> abH = ["a", "b"], aH = new(["a"], StringComparer.OrdinalIgnoreCase), baH = new(["b", "a"], StringComparer.OrdinalIgnoreCase);
+        HashSet<string> twoInstances = new([new string('a', 1), new string('a', 1)], ReferenceEqualityComparer.Instance);
+        SortedSet<string> abS = ["a", "b"], aS = new(["a"], StringComparer.OrdinalIgnoreCase), baS = new(["b", "a"], StringComparer.OrdinalIgnoreCase);
+
+        Assert.Multiple(() =>
+        {
+            Assert.That((hashSets.Equals(abH, aH), hashSets.Equals(aH, abH)), Is.EqualTo((false, false)));
+            Assert.That((hashSets.Equals(abH, baH), hashSets.Equals(baH, abH)), Is.EqualTo((true, true)));
+            Assert.That((hashSets.Equals(abH, twoInstances), hashSets.Equals(twoInstances, abH)), Is.EqualTo((false, false)), "as many items, not the same");
+            Assert.That((sortedSets.Equals(abS, aS), sortedSets.Equals(aS, abS)), Is.EqualTo((false, false)));
+            Assert.That((sortedSets.Equals(abS, baS), sortedSets.Equals(baS, abS)), Is.EqualTo((true, true)));
+            Assert.That((hashSets.Equals(null, null), hashSets.Equals(abH, null), hashSets.Equals(null, abH)), Is.EqualTo((true, false, false)));
+        });
+    }
 }

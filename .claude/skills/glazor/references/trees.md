@@ -5,6 +5,7 @@ Contents:
 - [The row record is the node](#the-row-record-is-the-node)
 - [Expansion is a list rebuild](#expansion-is-a-list-rebuild)
 - [What the model gives you](#what-the-model-gives-you)
+- [A tree the model keeps: FolderModel](#a-tree-the-model-keeps-foldermodel)
 - [A tree in the database: EFFolderModel](#a-tree-in-the-database-effoldermodel)
 - [Traps](#traps)
 
@@ -23,7 +24,8 @@ Once that clicks, the rest is ordinary, with one consequence to plan for. Sortin
 flat list, row by row, so they know nothing of the hierarchy: a sort can move a child under another parent, and a
 filter can keep a child and drop its parent. Keeping the tree coherent under a sort or a filter is your model's job,
 in whatever way fits your data: sort within siblings, keep the ancestors of every match, or set `Sortable="false"` and
-`Filterable="false"` on the tree's columns.
+`Filterable="false"` on the tree's columns. `FolderModel`, [below](#a-tree-the-model-keeps-foldermodel), does
+the first two for a tree held in memory.
 
 ## The row record is the node
 
@@ -135,6 +137,34 @@ If you have hoisted layout persistence and a toolbar into a `Grigliaria` subclas
 same treatment — see `SKILL.md`. Used directly it works exactly as well; the sample applications happen to
 pair their grid wrapper with a tree wrapper.
 
+## A tree the model keeps: FolderModel
+
+When the tree should sort and filter as a tree, `FolderModel<TGridItem>` replaces the flatten-and-rebuild above: the
+row type is your own record, not an `ITreeNode`, and the model keeps the nodes, what is expanded and the children it was
+given.
+
+```csharp
+_tree = new FolderModel<CategoryDto>
+{
+    RootsFn = () => _roots,                        // asked at the first build
+    ChildrenFn = c => c.Children,                  // asked the first time a folder opens
+    ItemKeyFn = c => c.Id,
+    IsFolderFn = c => c.IsGroup,                   // without it every row shown is asked for its children
+};
+```
+
+- Each level is sorted among siblings, every key of a multi-sort included; leave the columns sortable and filterable.
+- The children given are kept until `ForceReload`. A filter keeps a row that matches or has a match loaded below it, as on
+  `EFFolderModel`: a folder never opened counts only its own values, and without `IsFolderFn` its direct children too. A
+  folder whose children the filter hides keeps its expander.
+- The model keeps the folders expanded through a sort, a filter and a reload. When the data changes, call
+  `ForceReload(true)`: the next sync asks again for the roots and the children of the folders expanded, and puts the current
+  row back, or on its nearest ancestor shown. `ReloadItemAsync(row)` asks again for one row and its siblings, under each
+  parent it has; as an `IReloadableGridModel` it gets the grid's Reload button with `ReloadEnabled`.
+- It is an `ITreeStateGridModel`: `Treegliaria`'s memento saves the folders expanded, for keys of one value (a number, a
+  string, a `Guid`, a date). Restored before the data is there, the state waits for the first roots.
+- No editing, no search on the sorted column, no expand all or zoom.
+
 ## A tree in the database: EFFolderModel
 
 When the hierarchy lives in tables, `EFFolderModel<TDbContext, TGridItem>` (in `Glazor.EntityFrameworkCore`) replaces
@@ -196,8 +226,8 @@ initializer, with the closure that records the new state.
 saved, implement `ITreeStateGridModel` on your model: `CanSaveTreeState()` returns true, `GetTreeState()` returns a `TreeState` (`Expanded`, a list of
 `NodePath`, and `Zoom`, a `NodePath` or null; a `NodePath` is the keys from a root down to a node), and
 `RestoreTreeState(state)` takes it back, its keys `JsonElement`s when read from JSON. Or save your collapsed set
-yourself alongside the memento. Over an `ITreeStateGridModel` such as `EFFolderModel` it is a `TreeMemento`, expansion and
-zoom included.
+yourself alongside the memento. Over an `ITreeStateGridModel`, `FolderModel` or `EFFolderModel`, it is a
+`TreeMemento`, expansion included, and the zoom for `EFFolderModel`.
 
 **`ITreeNode` members are read every render.** Keep them as field reads rather than computations —
 `Level` and `Expanded` stored on the record, not derived by walking parents.

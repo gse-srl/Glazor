@@ -266,8 +266,8 @@ public class JsModuleTests
 
     /// <summary>
     /// With ExclusiveClick a double-click whose clicks are 300 ms apart, well inside the usual OS interval, must run the
-    /// double-click alone; a single click still runs, once, when the window has passed. A click held back while its component
-    /// is cleaned up or disabled does not run.
+    /// double-click alone; a single click still runs, once, when the window has passed, whatever other mouse event the element
+    /// handles meanwhile. A click held back while its component is cleaned up or disabled does not run.
     /// </summary>
     [Test]
     public void ExclusiveClickKeepsASlowDoubleClickWholeTest()
@@ -278,6 +278,8 @@ public class JsModuleTests
         {
             Assert.That(Calls(result, "slowDoubleClick"), Is.EqualTo(new[] { "dblclick" }));
             Assert.That(Calls(result, "singleClick"), Is.EqualTo(new[] { "click" }));
+            foreach (JsonProperty next in result.GetProperty("followed").EnumerateObject())
+                Assert.That(Calls(result.GetProperty("followed"), next.Name), Is.EqualTo(new[] { next.Name, "click" }), $"a {next.Name} while the click was held");
             Assert.That(Calls(result, "afterCleanup"), Is.Empty, "the component was cleaned up while the click was held");
             Assert.That(Calls(result, "afterDisable"), Is.Empty, "the component was disabled while the click was held");
         });

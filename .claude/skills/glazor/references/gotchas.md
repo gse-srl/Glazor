@@ -125,8 +125,8 @@ the object initializer. See `trees.md` for what it has to do.
 
 **Tree expansion is in the memento only over an `ITreeStateGridModel`.** Over `TreeGridModel`, `Treegliaria`'s
 `CreateMemento`/`RestoreMemento` save what `Grigliaria` saves, columns, widths, filters and sort, and not the open/closed
-state: save your collapsed set yourself if you want it to persist. Over an `ITreeStateGridModel` such as `EFFolderModel`
-the memento is a `TreeMemento`, with the folders expanded and the zoom. See `trees.md`.
+state: save your collapsed set yourself if you want it to persist. Over an `ITreeStateGridModel`, `FolderModel` or
+`EFFolderModel`, the memento is a `TreeMemento`, with the folders expanded, and the zoom for the latter. See `trees.md`.
 
 ## Naming and spelling
 

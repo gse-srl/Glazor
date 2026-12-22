@@ -30,6 +30,9 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     private ISortableList<TGridItem>? _pocos;
     private bool _allDataRead;
     private int _notInMemFilteredPocosCount;
+    private (object?[] Values, object Key)? _lastRead;   // the last row the query returned, by its values in the keyset order: the next page starts at it
+    private bool _keysetRefused;   // until the next query: the rows do not follow the keyset order
+    private bool _keysetRefusedLogged;
     private IReadOnlyList<Func<TGridItem, object?>>? _baseQueryOrder;   // the getters of the row members the base query orders by
     private bool _baseQueryOrderRead;
 
@@ -63,6 +66,19 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             _minRowsToRead = Math.Max(10, value);
         }
     }
+
+    /// <summary>
+    /// Default true. Each page starts at the last row read, by its values in the order the database pages by, in place of
+    /// skipping the rows read: with an index on that order a page deep in a table costs as one near its start, and rows other
+    /// users insert or delete ahead of the rows read no longer shift the next page. It applies on SQL Server and SQLite, which
+    /// put nulls first going up as the comparison takes them, when that order is the sort pushed down, or with none the base
+    /// query's own order or the key alone, and reads only plain members of the types it can compare: another provider, an enum,
+    /// a <c>bool</c>, a computed key, a base query whose order a <c>Select</c> follows or a query an override of
+    /// <see cref="CompleteQueryable"/> or <see cref="RefineQueryBeforeExec"/> orders again page by offset, as false does. So do
+    /// rows that do not carry the value the database orders by, seen when the last row read does not come back first: a column
+    /// whose type the EF model gets wrong, a member left out by a projection. This makes sense only if ReadAll is false.
+    /// </summary>
+    public bool KeysetPaging { get; init; } = true;
 
     private RestorePoint? _memento;
     private int _version;
@@ -423,8 +439,15 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         /// <summary>Every row, with no <c>Skip</c> or <c>Take</c>.</summary>
         public required bool ReadAll { get; init; }
 
-        /// <summary>The first row of the page, its <c>Skip</c>; not used with <see cref="ReadAll"/>.</summary>
+        /// <summary>The first row of the page, its <c>Skip</c>; not used with <see cref="ReadAll"/>, nor with <see cref="From"/>.</summary>
         public required int RowIndex { get; init; }
+
+        /// <summary>
+        /// Under <see cref="KeysetPaging"/>, the last row read, by its values in the order the database pages by: the page
+        /// starts at it, one row longer, in place of skipping <c>RowIndex</c> rows, when that order allows it: the model checks
+        /// that this row comes back first, and drops it. Null on the first page.
+        /// </summary>
+        public IReadOnlyList<object?>? From { get; init; }
 
         /// <summary>How many rows the page asks for, its <c>Take</c>; not used with <see cref="ReadAll"/>.</summary>
         public required int RequestedCount { get; init; }
@@ -441,19 +464,23 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
 
     /// <summary>
     /// Builds the query a read runs from the base query: the key appended to its order so that paging by offset is stable, the
-    /// filters <see cref="FilterQueryable"/> adds, the sort pushed down, <see cref="RefineQueryBeforeExec"/>, then the page's
-    /// <c>Skip</c> and <c>Take</c> unless <see cref="ReadRequest.ReadAll"/>. An override calls the base one.
+    /// filters <see cref="FilterQueryable"/> adds, the rows from <see cref="ReadRequest.From"/> on, the sort pushed down,
+    /// <see cref="RefineQueryBeforeExec"/>, then the page's <c>Skip</c>, unless it starts at a row, and <c>Take</c>, unless
+    /// <see cref="ReadRequest.ReadAll"/>. An override calls the base one.
     /// </summary>
     protected virtual IQueryable<TGridItem> CompleteQueryable(TDbContext dbContext, IQueryable<TGridItem> query, ReadRequest request)
     {
         (bool readAll, int rowIndex, int requestedCount) = (request.ReadAll, request.RowIndex, request.RequestedCount);
         IReadOnlyList<SortedColumn> keys = request.SortedColumns;
         int inDatabase = KeysSortedInDatabase(keys);
+        // read from the query as it comes, before the key completes its order
+        KeysetOrder<TGridItem>? keyset = !readAll && request.From is { } from && KeysetOrderOf(dbContext, query, keys) is { } order
+            && order.Takes(from) ? order : null;
         if (!readAll && inDatabase == 0)
         {
             // Paging by offset needs a total order; done before the filters, whose Where would hide the host's OrderBy from ThenBy
             if (typeof(IOrderedQueryable<TGridItem>).IsAssignableFrom(query.Expression.Type))
-                query = ItemKey.ThenBy((IOrderedQueryable<TGridItem>)query, true);
+                query = ItemKey.AfterTheHostOrder((IOrderedQueryable<TGridItem>)query);
             else if (!ItemKeyHelper<TGridItem>.HasOrdering(query.Expression))
                 query = ItemKey.OrderBy(query);
             else if (ItemKey.WithTheKeyAfterTheLastOrdering(query) is { } completed)
@@ -461,6 +488,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             // ordered before a projection from another type: left as it is
         }
         query = FilterQueryable(dbContext, query, request.FilterDefs);
+        if (keyset != null)
+            query = query.Where(keyset.From(request.From!));
         if (inDatabase > 0)
         {
             if (logger.IsEnabled(LogLevel.Debug))
@@ -473,10 +502,54 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             int count = Math.Min(requestedCount, int.MaxValue - rowIndex);
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Requested: {requestedCount} really fetching: {count}", requestedCount, count);
-            query = query.Skip(rowIndex).Take(count);
+            query = keyset != null ? query.Take(Math.Min(count, int.MaxValue - 1) + 1) : query.Skip(rowIndex).Take(count);
+            // SQL Server keeps one plan for each statement text, and the one it makes for a long read, which scans and sorts the
+            // table, is slow for a page: the tag gives long reads a text, and so a plan, of their own. A search reads up to 4 windows
+            if (count > 5L * MinRowsToRead)
+                query = query.TagWith("Glazor: long read");
         }
         return query;
     }
+
+    // The order a read can go on from the last row read in: the keys the database sorts, or with none the base query's own
+    // order, if it has one, then the key in the first key's direction; null when the read pages by offset
+    private KeysetOrder<TGridItem>? KeysetOrderOf(TDbContext dbContext, IQueryable<TGridItem> query, IReadOnlyList<SortedColumn> keys)
+    {
+        if (!KeysetPaging || ReadAll || !OrdersNullsFirst(dbContext))
+            return null;
+        int inDatabase = KeysSortedInDatabase(keys);
+        IEnumerable<(LambdaExpression?, Func<TGridItem, object?>, bool)> columns;
+        bool asc = inDatabase == 0 || keys[0].Asc;
+        if (inDatabase > 0)
+        {
+            columns = keys.Take(inDatabase).Select(k =>
+            {
+                IColumnInfo<TGridItem> cinfo = GetColumnInfo(GetColumnIndex(k.Name));
+                return (KeysetOrder<TGridItem>.ColumnMember(cinfo.PropertyExpression!), (Func<TGridItem, object?>)cinfo.Property.GetterFunc, k.Asc);
+            });
+        }
+        else if (ItemKeyHelper<TGridItem>.HasOrdering(query.Expression))
+        {
+            // the base query's own order, which CompleteQueryable follows with the key in its first key's direction
+            if (QueryOrder.Keys(query.Expression, typeof(TGridItem)) is not { } hostKeys)
+                return null;
+            asc = hostKeys[0].Asc;
+            columns = hostKeys.Select(k =>
+            {
+                (LambdaExpression? member, Func<TGridItem, object?> value) = KeysetOrder<TGridItem>.OrderMember(k.Selector);
+                return (member, value, k.Asc);
+            });
+        }
+        else
+            columns = [];
+        IEnumerable<(LambdaExpression?, Func<TGridItem, object?>, bool)> key = ItemKey.Parts.Select((part, i) =>
+            (KeysetOrder<TGridItem>.KeyMember(part), (Func<TGridItem, object?>)ItemKey.PartFns[i], asc));
+        return KeysetOrder<TGridItem>.Of(columns.Concat(key));
+    }
+
+    // The providers whose order puts nulls first going up, as the keyset comparison takes them
+    private static bool OrdersNullsFirst(TDbContext dbContext) =>
+        dbContext.Database.ProviderName is "Microsoft.EntityFrameworkCore.SqlServer" or "Microsoft.EntityFrameworkCore.Sqlite";
 
     /// <summary>
     /// Adds the filters the database applies. The paged query and a single-row reload both go through it, so an override that
@@ -560,6 +633,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         {
             _filtersDefs.Sync();   // on a fresh query only: the pages appended later are counted under the same filters
             _notInMemFilteredPocosCount = 0;
+            _lastRead = null;
+            _keysetRefused = false;
             _pocos?.Clear();   // a ReadAll query reads every row again
         }
         object? currentKey = CurrentKeyUnderASortInMemory();
@@ -569,15 +644,20 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         int added = 0;
         int reloads = ++_reloads;   // a read appends from the offset it started at: one that overtakes it ends it
         await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
+        KeysetOrder<TGridItem>? keyset = KeysetPaging && !ReadAll && !_keysetRefused ? KeysetOrderOf(dbContext, BaseQueryFn.Invoke(dbContext, null), _sort) : null;
         while (true)
         {
             ct.ThrowIfCancellationRequested();
             ThrowIfOvertaken();
-            IQueryable<TGridItem> query = CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null), new ReadRequest
+            (object?[] Values, object Key)? lastRead = keyset != null ? _lastRead : null;
+            IQueryable<TGridItem> query = Query(lastRead?.Values);
+            // An override ordered the query again: the rows from the last one read on are not the next page in its order
+            if (keyset != null && !ItemKey.IsOrderedLastByTheKey(query.Expression))
             {
-                ReadAll = ReadAll, RowIndex = rowIndex, RequestedCount = count, FilterDefs = _filtersDefs.Definitions,
-                SortedColumns = _sort,
-            });
+                RefuseKeyset("CompleteQueryable or RefineQueryBeforeExec ordered the query again. Order the base query instead");
+                lastRead = null;
+                query = Query(null);
+            }
             // The size is a capacity hint only
             if (_pocos == null)
             {
@@ -590,10 +670,24 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             InMemoryFilter<TGridItem> memFilter = new(this, true, _filtersDefs.Definitions);
             int read = 0;
             int filtered = 0;
-            foreach (var item in await query.ToListAsync(ct))  // No .AsAsyncEnumerable() otherwise we may get an exception in RefineItemAsync()
+            List<TGridItem> rows = await query.ToListAsync(ct);  // No .AsAsyncEnumerable() otherwise we may get an exception in RefineItemAsync()
+            if (lastRead is { } last)
+            {
+                // The last row read comes first, or its values do not say where the database has it, and the page is not the next one
+                if (rows.Count > 0 && Equals(ItemKey.KeyFn(rows[0]), last.Key))
+                    rows.RemoveAt(0);
+                else if (await KeyIsInQueryAsync(last.Key, ct))   // else deleted, or out of the filter: the page starts right after it
+                {
+                    ThrowIfOvertaken();
+                    RefuseKeyset("the last row read does not come back by its own values, as when a column's type in the EF model is not the database's, the row carries another value than the one ordered by, or another user moved it");
+                    rows = await Query(null).ToListAsync(ct);
+                }
+            }
+            foreach (var item in rows)
             {
                 ct.ThrowIfCancellationRequested();
                 ++read;
+                (object?[], object)? itemRead = keyset != null ? (keyset.ValuesOf(item), ItemKey.KeyFn(item)) : null;   // before RefineItemAsync, which may trim the row
                 var nitem1 = await RefineItemAsync(dbContext, item, RefineItemPhase.BeforeFiltering, ct);
                 ThrowIfOvertaken();
                 if (memFilter.Includes(nitem1) || ShownDespiteTheFilter(nitem1))
@@ -604,6 +698,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
                     _pocos.Add(nitem2);
                 }
                 _notInMemFilteredPocosCount++;
+                _lastRead = itemRead;
             }
             ThrowIfOvertaken();
             _allDataRead = ReadAll || read < count;
@@ -628,6 +723,21 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
                 logger.LogDebug("Fetching again {fetchCount}", fetchCount);
         }
         SortInMemoryFollowing(currentKey);
+
+        IQueryable<TGridItem> Query(IReadOnlyList<object?>? from) => CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null), new ReadRequest
+        {
+            ReadAll = ReadAll, RowIndex = rowIndex, RequestedCount = count, FilterDefs = _filtersDefs.Definitions,
+            SortedColumns = _sort, From = from,
+        });
+
+        void RefuseKeyset(string reason)
+        {
+            keyset = null;
+            _keysetRefused = true;
+            if (!_keysetRefusedLogged)
+                logger.LogWarning("Paging by offset, not by keyset: {reason}", reason);
+            _keysetRefusedLogged = true;
+        }
 
         // A ForceReload, a Dispose or another read during an await: the list, the offset and the current row now belong to another read
         void ThrowIfOvertaken()
@@ -940,6 +1050,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         bool asc = _sort[0].Asc;
         var comparator = GetComparerForColumn(colIdx);
         double multiplier = 1.0;
+        bool counted = false;
         while (true)
         {
             var data = GetDataView();
@@ -947,12 +1058,39 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             // ~res is the insertion point: before a loaded row means final; a first key sorted in memory covers only the rows read
             if (res >= 0 || ~res < data.Count || _allDataRead || SortsFirstKeyInMemory())
                 return res;
+            // Beyond the rows read: one read up to the first row the database puts at or after the value, where reading on would
+            // take a query per window. Memory compares again, so a value it places further on reads on from there.
+            if (!counted && await RowsBeforeAsync(_sort[0], value, ct) is { } before && before >= _notInMemFilteredPocosCount)
+            {
+                counted = true;
+                await FetchPocosAsync(data.Count, before + 1 - _notInMemFilteredPocosCount, ct);
+                continue;
+            }
+            counted = true;
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Fetching rows because of incomplete search {size}. ", data.Count);
             await FetchPocosAsync(data.Count, (int)(MinRowsToRead * multiplier), ct);
             if (multiplier < 4)
                 multiplier += 0.5;  // If still not found we progressively load more data
         }
+    }
+
+    // The rows the database puts before the value on the key, under the filters it applies, nulls counted first going up; null
+    // where that is not the count of rows to read: a filter applied in memory, a value the comparison cannot take. Where nulls
+    // come last the count is off by the nulls, and the search reads that many rows more, or reads on to them
+    private async ValueTask<int?> RowsBeforeAsync(SortedColumn key, object? value, CancellationToken ct)
+    {
+        if (!new InMemoryFilter<TGridItem>(this, true, _filtersDefs.Definitions).IsVoid())
+            return null;
+        if (KeysetOrder<TGridItem>.Before(GetColumnInfo(GetColumnIndex(key.Name)).PropertyExpression!, value, key.Asc) is not { } before)
+            return null;
+        await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
+        IQueryable<TGridItem> query = CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null),
+            new ReadRequest { ReadAll = true, RowIndex = 0, RequestedCount = 0, FilterDefs = _filtersDefs.Definitions });
+        int res = await query.Where(before).CountAsync(ct);
+        if (logger.IsEnabled(LogLevel.Debug))
+            logger.LogDebug("Rows before the value searched: {res}", res);
+        return res;
     }
 
     /// <inheritdoc/>

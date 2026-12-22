@@ -411,10 +411,12 @@ without its parent. That is left to the `ITreeGridModel` implementation, which d
 means for its data. `EFFolderModel` is one, for a tree in the database: it sorts each level among siblings and keeps a
 folder while a row read below it matches. A reload reads again only the folders expanded, so under a filter a collapsed
 folder kept by a match below it hides, as data-models.md states; reading again the levels of collapsed folders read before
-was set aside. An in-memory base implementation to start from is planned for a future release. Do not propose disabling
-sort or filter on tree columns, tree-aware sorting in `TreeGridModel` before then, or keeping collapsed folders through a
-reload. A level read whole before a sort is sorted in memory even on a column the database sorts, so where the two orders
-differ, an enum stored as its name or a collation of its own, levels show the two orders (data-models.md): do not propose
+was set aside. `FolderModel` is the one for a tree in memory: it asks for a folder's children when it first opens,
+sorts each level among siblings and keeps a row while a row loaded below it matches; a reload asks again only for the
+folders expanded, as on `EFFolderModel`. It stands alone on `AGridModel`, as `DataGridModel`'s view cannot be replaced by a
+subclass. Do not propose disabling sort or filter on tree columns, tree-aware sorting in `TreeGridModel`, which stays row by
+row, or keeping collapsed folders through a reload. A level `EFFolderModel` read whole before a sort is sorted in memory
+even on a column the database sorts, so where the two orders differ, an enum stored as its name or a collation of its own, levels show the two orders (data-models.md): do not propose
 reading such a level again. The expander shows that a folder has children, filtered or not, so a folder kept by its own values whose children
 the filter hides keeps it and opens on nothing (data-models.md): do not propose hiding it by the filter.
 

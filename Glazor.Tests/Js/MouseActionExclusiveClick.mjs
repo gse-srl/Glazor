@@ -1,5 +1,6 @@
 // Drives MouseAction.razor.js against a fake element carrying an exclusive click stroke and a double-click stroke,
-// with real timing: a slow double-click whose clicks are 300 ms apart, and a single click. Prints the callbacks as JSON.
+// with real timing: a slow double-click whose clicks are 300 ms apart, a single click, and a click followed by another mouse
+// event that a stroke handles. Prints the callbacks as JSON.
 // Usage: node MouseActionExclusiveClick.mjs <path to MouseAction.razor.js copied as .mjs>
 import { pathToFileURL } from "node:url";
 const { registerMouseHandler, cleanup } = await import(pathToFileURL(process.argv[2]).href);
@@ -10,9 +11,9 @@ function El(tag, parent) {
     const listeners = {};
     this.addEventListener = (type, fn) => { (listeners[type] ||= []).push(fn); };
     this.removeEventListener = (type, fn) => { listeners[type] = (listeners[type] || []).filter(f => f !== fn); };
-    this.dispatch = (type) => {
+    this.dispatch = (type, init) => {
         const evt = { type, target: this, srcElement: this, currentTarget: this, shiftKey: false, ctrlKey: false, clientX: 1, clientY: 2,
-            stopPropagation() { }, preventDefault() { } };
+            stopPropagation() { }, preventDefault() { }, ...init };
         for (const fn of [...(listeners[type] || [])]) fn.call(this, evt);
     };
 }
@@ -35,6 +36,18 @@ await sleep(700);
 const singleClick = [...calls];
 calls.length = 0;
 
+// A click held back, then another event of the same element before the window passes: only a double-click takes its place
+const followed = {};
+for (const [name, type, ctrlKey, init] of [["wheel", "wheel", false, { deltaY: 100 }], ["contextmenu", "contextmenu", false], ["ctrlClick", "click", true, { ctrlKey: true }]]) {
+    registerMouseHandler(new El("SPAN", td), { invokeMethodAsync: async () => { calls.push(name); } }, "ProcessAsync", type, false, ctrlKey, true, "td", true, false);
+    td.dispatch("click");
+    await sleep(100);
+    td.dispatch(type, init);
+    await sleep(700);
+    followed[name] = [...calls];
+    calls.length = 0;
+}
+
 // A click held back, then the component cleaned up, or disabled, before the window passes: nothing reaches .NET
 const clickSpan = new El("SPAN", td);
 td.dispatch("click");
@@ -46,4 +59,4 @@ registerMouseHandler(clickSpan, { invokeMethodAsync: async () => { calls.push("c
 td.dispatch("click");
 registerMouseHandler(clickSpan, { invokeMethodAsync: async () => { calls.push("click"); } }, "ProcessAsync", "click", false, false, false, "td", true, true);
 await sleep(700);
-console.log(JSON.stringify({ slowDoubleClick, singleClick, afterCleanup, afterDisable: [...calls] }));
+console.log(JSON.stringify({ slowDoubleClick, singleClick, followed, afterCleanup, afterDisable: [...calls] }));

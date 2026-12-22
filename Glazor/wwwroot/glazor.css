@@ -662,9 +662,6 @@ i.glazor.message-icon::before {
     color: var(--glazor-message-icon);
     border-color: var(--glazor-message-icon);
 }
-i.glazor.row-errors {
-    margin-left: 2px;
-}
 /* out of the layout, so the cell keeps its height; no offsets, so it stays where it is in the Tab order and the focus */
 .glazor.edit-edge {
     position: absolute;
@@ -689,7 +686,7 @@ table.glazor.grigliaria tr.edited > td.data[tabindex="0"]:focus {
     width: 100%;
     padding: 3px 7px;
     font: inherit;
-    color: inherit;
+    color: var(--glazor-fg);
     color-scheme: var(--glazor-color-scheme);
     background: var(--glazor-editor-bg, var(--glazor-popup-bg));
     border: 1px solid var(--glazor-editor-border, var(--glazor-header-border));
@@ -899,6 +896,7 @@ dialog.glazor.combo-popup .glazor.combo-note {
 /* as buttons: the radio button stays in the page, for the keyboard and a screen reader, and out of sight */
 .glazor.input-choice.buttons {
     gap: 0;
+    color: var(--glazor-fg);
 }
 .glazor.input-choice.buttons .glazor.choice {
     position: relative;

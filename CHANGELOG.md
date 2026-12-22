@@ -2,6 +2,33 @@
 
 What changed in each release of `Glazor` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
 
+## 1.1.6 (2026-12-22)
+
+### Added
+
+- `EFDataGridModel.KeysetPaging`, on by default: each page is read after the last row read instead of skipping the rows
+  read, so with a matching index a page deep in a table costs as one near its start, and other users' inserts and deletes no
+  longer shift the pages. It applies on SQL Server and SQLite; other cases page by offset as before. See
+  [Keyset paging](docs/data-models.md#keyset-paging).
+- `FolderModel`, an in-memory tree that asks for a folder's children when it first opens, sorts each level among
+  siblings, keeps the parents of a match under a filter and saves the folders expanded in the grid's memento; the demo's
+  Tree page uses it. See [`FolderModel<T>`](docs/data-models.md#foldermodelt).
+- [`InputDateTime`](docs/inputs.md#inputdatetime), Blazor's `InputDate` for values with a time, without its loss of digits
+  while typing in Chrome and Edge. The date filter and the grid's cell editors use it.
+
+### Changed
+
+- The type-ahead on a paged `EFDataGridModel` reaches a row far down with a count and one read instead of many reads.
+- `EFDataGridModel` and `EFFolderModel` add the key after the base query's own order in the direction of its first `OrderBy`:
+  under an `OrderByDescending`, rows with equal values now come by descending key, where they came by ascending key.
+- The grid's cells are 1 px apart whatever the host sets on its tables.
+
+### Fixed
+
+- Under `EditMode.OnClick` and `EditMode.OnMove` a click on the row heading's Cancel or Post works, `InputChoice`s drawn in
+  a loop no longer share one radio group, an `OnPost` that takes the grid off the page no longer ends the circuit, and the
+  text of the inputs takes the theme's colour, as their background does.
+
 ## 1.1.5 (2026-12-17)
 
 ### Added

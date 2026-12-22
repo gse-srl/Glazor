@@ -26,6 +26,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 - [Localization](#localization)
 - [Theming](#theming)
 - [Conventions](#conventions)
+- [Other public types](#other-public-types)
 
 ## Namespaces
 
@@ -39,7 +40,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 | `Glazor.Grds.Props` | Expression helpers used by the push-down machinery |
 | `Glazor.Misc` | Dialogs, overlays, input helpers, behaviours, `LoggerSupport` |
 | `Glazor.Tabs` | `Tabs` and `Tab` |
-| `Glazor.Inputs` | Form inputs — `InputChoice`, `InputAmount`, `InputCombo` and `InputMultiCombo`: see [Inputs](inputs.md) |
+| `Glazor.Inputs` | Form inputs — `InputChoice`, `InputAmount`, `InputDateTime`, `InputCombo` and `InputMultiCombo`: see [Inputs](inputs.md) |
 
 The grid components form a small hierarchy: `AGrid<T>` holds the rendering and navigation core,
 `ADataGrid<T>` adds filtering, layout and mementos, and `Grigliaria<T>` is the concrete grid.
@@ -55,7 +56,9 @@ they forward those that take column names: `SetColumnsToShow`, `EnsureColumnIsSh
 `Treegliaria<TGridItem>` renders hierarchical rows using the same columns, filters and layout machinery as
 `Grigliaria`. It takes an `ITreeGridModel<TGridItem>` instead of a flat model, normally a `TreeGridModel<TGridItem>`: see
 [Data models › TreeGridModel](data-models.md#treegridmodelt) for building one. Over a database,
-[`EFFolderModel`](data-models.md#effoldermodeltdbcontext-tgriditem) reads a folder's children as it opens.
+[`EFFolderModel`](data-models.md#effoldermodeltdbcontext-tgriditem) reads a folder's children as it opens. In memory,
+[`FolderModel`](data-models.md#foldermodelt) keeps the tree itself, to sort each level and filter keeping the
+parents.
 
 ```razor
 <Treegliaria TGridItem="Node" Model="_treeModel" RowHeight="40">
@@ -110,7 +113,8 @@ its expansion saved too. A `TreeGridModelWrapper` implements it and `IFolderGrid
 wraps, and its `CanSaveTreeState()` and `IsFolderModel()` say whether that model has them. `EFFolderModel` implements it: its
 key must be one value, a number, a string, a `Guid` or a date, and over a composite `ItemKeyExpr` `CanSaveTreeState()` is false,
 so `CreateMemento` returns the grid's plain `Memento`; the restore reads the folders at the next build, a query per
-folder expanded, skips a folder gone since, and moves a zoom on one to its nearest ancestor still there.
+folder expanded, skips a folder gone since, and moves a zoom on one to its nearest ancestor still there. `FolderModel`
+implements it too, under the same rule for its keys, with no zoom.
 
 ### MultiSelGrid
 
@@ -397,8 +401,9 @@ in dense forms and grid cells.
 
 Requires an `EditContext` from an enclosing `EditForm`, and shows its message behind an error icon. The icon is a
 focusable button: Tab reaches it and Space or Enter opens the message, Esc closes it, so the text is available without a
-mouse; the popup itself is a `<dialog>`, read by assistive technology while it is open. `Class` and `Style` are added to
-the icon's own; any other attribute goes on the message inside the popup, as on a `ValidationMessage`.
+mouse; the popup itself is a `<dialog>`, read by assistive technology while it is open. `ShowWhenMouseOver`, off by default,
+opens it when the mouse moves over the icon too. `Class` and `Style` are added to the icon's own; any other attribute goes on
+the message inside the popup, as on a `ValidationMessage`.
 
 ## Behaviours
 

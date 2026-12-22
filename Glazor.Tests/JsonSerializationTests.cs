@@ -225,6 +225,23 @@ public class JsonSerializationTests
         });
     }
 
+    /// <summary>A property the filter's JSON does not know is skipped, from a string or from a stream read in small blocks.</summary>
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AFilterWithAnUnknownPropertyReadsBackTest(bool fromStream)
+    {
+        // Many filters, so that the stream has more to give while the first is read
+        Dictionary<string, AFilterDef> filterDefs = Enumerable.Range(0, 50).ToDictionary(i => $"n{i}", i => (AFilterDef)new NumberDef<decimal>() { From = i });
+        Memento memento = new(null, filterDefs, []);
+        string stored = JsonSerializer.Serialize(memento).Replace("{\"defType\":", "{\"unknown\":{\"a\":[1,2]},\"defType\":");
+        Assert.That(stored, Does.Contain("unknown"));
+        using MemoryStream stream = new(System.Text.Encoding.UTF8.GetBytes(stored));
+        Memento memento2 = (fromStream
+            ? await JsonSerializer.DeserializeAsync<Memento>(stream, new JsonSerializerOptions { DefaultBufferSize = 16 })
+            : JsonSerializer.Deserialize<Memento>(stored)).RequireNotNull();
+        Assert.That(memento2.FiltersDefs.Values.Select(f => ((NumberDef<decimal>)f).From), Is.EquivalentTo(Enumerable.Range(0, 50)));
+    }
+
     private static JsonNode? DefFirst(JsonNode? node) => node switch
     {
         JsonObject obj => new JsonObject(obj.OrderBy(p => p.Key == "def" ? 0 : 1)

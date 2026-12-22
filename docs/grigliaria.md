@@ -27,10 +27,13 @@ afterthought.
 - [Row dialog](#row-dialog)
 - [Editing in place](#editing-in-place)
 - [Keyboard & mouse](#keyboard--mouse)
+- [Sorting by several columns](#sorting-by-several-columns)
 - [Accessibility](#accessibility)
 - [Templates and cell styling](#templates-and-cell-styling)
 - [Extending Grigliaria](#extending-grigliaria)
 - [API reference](#api-reference)
+- [Complete example](#complete-example)
+- [Related components](#related-components)
 
 ## Anatomy
 
@@ -98,7 +101,7 @@ navigation buttons and the row counter. The layout button is the header's top-le
 | `TouchScrollerEnabled` | `bool` | config, else `false` | Two-finger touch scrolling over the grid body. Unset on the component, the default comes from configuration — see below. |
 | `RowsPopupEnabled` | `bool` | `false` | Enable the row context menu, reported through `OnRowPopup`. |
 | `RowDialogEnabled` | `bool` | `false` | Adds a footer button that opens the current row as a list of its columns, those out of view included. See [Row dialog](#row-dialog). |
-| `ReloadEnabled` | `bool` | `false` | Adds a footer button that reloads the data with `ForceReload(true)`, keeping the filters, the sort and the current row, when the model is an `IReloadableGridModel`, as the EF models are; disabled during an edit. `MultiSelGrid` and `Treegliaria` take it too. |
+| `ReloadEnabled` | `bool` | `false` | Adds a footer button that reloads the data with `ForceReload(true)`, keeping the filters, the sort and the current row, when the model is an `IReloadableGridModel`, as the EF models and `FolderModel` are; disabled during an edit. `MultiSelGrid` and `Treegliaria` take it too. |
 | `EditMode` | `EditMode` | `Disabled` | `Manual`, `OnClick` or `OnMove` edits rows in place over an `IEditableGridModel`. See [Editing in place](#editing-in-place). |
 | `NewItem` | `Func<TGridItem?, TGridItem>?` | `null` | The row Ctrl+Ins inserts, made from the current one; without it the grid inserts nothing. |
 
@@ -980,7 +983,7 @@ a form beside the grid.
 `x => x.Qty`, not an `init` one, gets an editor; any other column shows its value. `Editable="false"` keeps a column
 read-only, a key say, and an `EditTemplate` draws the column's editor itself. The editor follows the property's type, as
 the filter does, with Blazor's own inputs: `InputText` for `string`, `InputNumber` for the types it binds, `InputCheckbox` for
-`bool`, `InputDate` for the date and time types, and `InputSelect` for an enum, with an empty entry when it is nullable.
+`bool`, `InputDate` for `DateOnly`, `InputDateTime`, an `InputDate` too, for the types with a time, and `InputSelect` for an enum, with an empty entry when it is nullable.
 A `DateTime` or a `DateTimeOffset` edits as date and time; a column that holds dates only in one takes a date input from its `EditTemplate`.
 A property of another type is shown, not edited, unless an `EditTemplate` binds it. While a row is
 edited, Tab and Shift+Tab walk all its cells, the read-only ones too. Under a `HorzResizer` the editors are those of the
@@ -996,8 +999,8 @@ as their values are: numbers right, dates, enums and booleans centered.
 
 **Validation.** The row is validated with its DataAnnotations under an `EditContext` the grid holds for the edit. A row
 with errors is not posted: each message shows as a `PopupValidationMessage` in the upper left corner of its editor, by the
-property's name, whatever the column's `Name`. A whole-row error, or one on a property no editor shows, shows on the row
-heading beside Cancel and Post.
+property's name, whatever the column's `Name`. The Post button turns red and its tooltip lists every error of the row, a
+whole-row one or one on a property no editor shows included.
 
 **Saving.** The page saves the row in `OnPost`, which gets a `GridPost`: the `Item`, whether it is `Inserting`, and
 `AddError` to put a message on an editor. The handler stores the row and calls the model's `PostAsync`, which ends the edit
@@ -1010,8 +1013,13 @@ private async Task SaveAsync(GridPost<Part> post)
     try
     {
         await using AppDbContext db = await DbFactory.CreateDbContextAsync();
-        if (post.Inserting) db.Parts.Add(ToEntity(post.Item)); else db.Parts.Update(ToEntity(post.Item));
+        var part = ToEntity(post.Item);
+        if (post.Inserting)
+            db.Parts.Add(part);
+        else
+            db.Parts.Update(part);
         await db.SaveChangesAsync();
+        post.Item.Id = part.Id;   // a new row's generated key, by which PostAsync finds it again
         await _model.PostAsync();
     }
     catch (DbUpdateConcurrencyException)
@@ -1078,7 +1086,7 @@ Available when the grid has focus. Call `await grid.FocusAsync()` to give it foc
 | `F2`, double-click | Edit the current row — with an `EditMode` |
 | `Ctrl` + `Insert` | Insert a row made by `NewItem` — with an `EditMode` |
 | `Ctrl` + `Delete` | Remove the current row through `OnRemove` — with an `EditMode` |
-| `Enter`, `Esc` | Post or cancel the row edited in place |
+| `Enter`, `Esc` | Post or cancel the row edited in place; `Enter` on the row heading's Cancel cancels it |
 | `↑` / `↓`, `PageUp` / `PageDown` with `EditMode.OnMove` | Post the row edited, move, and edit the row reached |
 
 While a row is being edited, the arrows, `Ctrl` + `←` / `→`, `Home`, `End` and the page keys are left to the editor that has
@@ -1110,12 +1118,13 @@ included, since a column after a key the database does not sort is not sorted by
 **Incremental search** only engages when the current sort column holds strings and the model reports
 `CanSearchOnSortedColumn()`. Typing opens a small search popup and moves the current row as you type to the first row
 that starts with the text, in either sort direction, or to the closest one when none does — on an EF-backed model it
-binary-searches the rows already read, fetching further windows until the match is among them. The footer's search
-button opens the popup on the current row's own value and leaves the current row where it is. Esc closes the popup and
-goes no further, so a host's own Escape around the grid, a dialog's for instance, does not run; Enter is left to the
-browser, so inside a host form it submits the form, as in any text field. A character typed with AltGr (`@`, `#`, `[` on
-an Italian keyboard) does not open the search, since Chrome on Windows reports AltGr as `Ctrl` + `Alt`; once the popup is
-open it types there as usual.
+binary-searches the rows already read; for a value beyond them it counts in the database the rows before it and reads up
+to there in one query, or, under a filter applied in memory, reads further windows until the match is among them. The
+footer's search button opens the popup on the current row's own value and leaves the current row where it is. Esc
+closes the popup and goes no further, so a host's own Escape around the grid, a dialog's for instance, does not run;
+Enter is left to the browser, so inside a host form it submits the form, as in any text field. A character typed with
+AltGr (`@`, `#`, `[` on an Italian keyboard) does not open the search, since Chrome on Windows reports AltGr as `Ctrl` +
+`Alt`; once the popup is open it types there as usual.
 
 ## Accessibility
 

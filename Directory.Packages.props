@@ -9,7 +9,7 @@
     <PackageVersion Include="MessagePack" Version="[3.1.12,4.0.0)" />
     <!-- The first patch whose Microsoft.Extensions.Validation is clear of GHSA-rqwp-67g9-2w53: below it a class library that references Glazor gets NU1903 -->
     <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.16" />
-    <!-- The lowest EF Core 10 a host may have: the package needs no later patch. The tests run on the one the SQLite provider brings. -->
+    <!-- The lowest EF Core 10 a host may have: the package needs no later patch. The tests run on the one their providers bring. -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore" Version="10.0.0" />
   </ItemGroup>
 
@@ -20,6 +20,8 @@
     <!-- A .NET 11 host has EF Core 11 -->
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.13" Condition="'$(TargetFramework)' != 'net11.0'" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.16" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="11.0.1" Condition="'$(TargetFramework)' == 'net11.0'" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageVersion Include="NUnit" Version="4.6.1" />
     <PackageVersion Include="NUnit.Analyzers" Version="4.15.0" />

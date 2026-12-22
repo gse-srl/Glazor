@@ -117,6 +117,26 @@ public class FilterDialogRenderTests
         });
     }
 
+    /// <summary>
+    /// A date box holds its value as the browser writes it, with no seconds when they are zero: another text for the same time
+    /// is set in the box again after each change, and the digits of the year typed so far are lost.
+    /// </summary>
+    [Test]
+    public void ADateBoxHoldsTheTextOfTheBrowserTest()
+    {
+        using BunitContext ctx = NewContext();
+        string? FromOf<VT>(VT from) where VT : struct, IComparable<VT> =>
+            ctx.Render<DateDefRenderer<VT>>(ps => ps.Add(r => r.FilterDef, new DateDef<VT> { From = from })).Find("input[id$=_from]").GetAttribute("value");
+        Assert.Multiple(() =>
+        {
+            Assert.That(FromOf(new DateTime(2025, 6, 1, 9, 0, 0)), Is.EqualTo("2025-06-01T09:00"));
+            Assert.That(FromOf(new DateTime(2025, 6, 1, 9, 0, 30)), Is.EqualTo("2025-06-01T09:00:30"), "set in code");
+            Assert.That(FromOf(new DateTimeOffset(2025, 6, 1, 9, 0, 0, TimeSpan.Zero)), Is.EqualTo("2025-06-01T09:00"));
+            Assert.That(FromOf(new TimeOnly(9, 0)), Is.EqualTo("09:00"));
+            Assert.That(FromOf(new DateOnly(2025, 6, 1)), Is.EqualTo("2025-06-01"));
+        });
+    }
+
     private sealed class DayDef : DateDef<DateTime>
     {
         protected internal override Microsoft.AspNetCore.Components.Forms.InputDateType GetInputDateType()
@@ -244,5 +264,47 @@ public class FilterDialogRenderTests
         await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "20" });
         await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "10" });
         Assert.That(cut.FindAll(".validation-message:not([hidden])"), Has.Count.EqualTo(1), "the range message, From 20 over To 10");
+    }
+
+    private static async Task<IRenderedComponent<DateDefRenderer<DateOnly>>> TypeDates(BunitContext ctx, params (string Box, string Value)[] typed)
+    {
+        var cut = ctx.Render<DateDefRenderer<DateOnly>>(ps => ps.Add(r => r.FilterDef, new DateDef<DateOnly>()));
+        foreach ((string box, string value) in typed)
+            await cut.Find($"input[id$=_{box}]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = value });
+        return cut;
+    }
+
+    private static IEnumerable<string> Messages(IRenderedComponent<DateDefRenderer<DateOnly>> cut) =>
+        cut.FindAll(".validation-message:not([hidden])").Select(m => m.TextContent);
+
+    /// <summary>A browser takes a year of five digits, which no date holds: a "To" with one says why OK does nothing, as a "From" does.</summary>
+    [TestCase("from")]
+    [TestCase("to")]
+    public async Task ADateThatCannotBeReadShowsAMessageTest(string box)
+    {
+        using BunitContext ctx = NewContext();
+        var cut = await TypeDates(ctx, (box, "20265-06-15"));
+        bool valid = await cut.InvokeAsync(() => cut.Instance.Validate());
+        Assert.Multiple(() =>
+        {
+            Assert.That(valid, Is.False);
+            Assert.That(Messages(cut).Count(), Is.EqualTo(1));
+        });
+    }
+
+    /// <summary>
+    /// As for numbers: the range is not checked against the last value of a "To" that cannot be read, and is checked again once it
+    /// is read back at that value; its message shows once.
+    /// </summary>
+    [Test]
+    public async Task ADateRangeIsCheckedOnlyWhenBothDatesCanBeReadTest()
+    {
+        using BunitContext ctx = NewContext();
+        var cut = await TypeDates(ctx, ("from", "2026-06-01"), ("to", "2026-07-01"), ("to", "20265-06-15"));
+        string unread = Messages(cut).Single();
+        await cut.Find("input[id$=_from]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2026-08-01" });
+        Assert.That(Messages(cut), Is.EqualTo(new[] { unread }), "the To message, no range one");
+        await cut.Find("input[id$=_to]").ChangeAsync(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "2026-07-01" });
+        Assert.That(Messages(cut).Single(), Is.Not.EqualTo(unread), "the range message, August over July");
     }
 }

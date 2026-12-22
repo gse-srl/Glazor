@@ -1,7 +1,10 @@
 ﻿/* Every colour is a --glazor-* custom property of glazor.css, and every icon a mask from there: see Theming in the docs. */
+/* the cells 1 px apart, whatever the host sets on its tables: Bootstrap sets border-collapse: collapse on every one */
 table.grigliaria ::deep {
     table-layout: fixed;
     border: 0px;
+    border-collapse: separate;
+    border-spacing: 1px;
     width: 100%;
 }
 

@@ -276,6 +276,37 @@ public class PagedGridCostTests
     }
 
     /// <summary>
+    /// A value beyond the rows read is reached with one count and one read, where reading on took a query per window.
+    /// </summary>
+    [TestCase(true, false)]
+    [TestCase(false, false)]
+    [TestCase(true, true)]
+    public async Task SortedSearchBeyondTheRowsReadReadsThereAtOnceTest(bool asc, bool filtered)
+    {
+        Counter counter = new();
+        LoggerSupport.SetLoggerFactory(counter);
+        using EFDataGridModel<MGADbContext, MGAAdesione> model = NewModel();
+        if (filtered)
+            model.ApplyFilters([new("Cognome", new DefaultDef() { Value = "5" })]);
+        model.SetSortedColumn("Nome", asc);
+        _ = model.GetRowCount();
+        string value = filtered ? "Nome004005" : asc ? "Nome004000" : "Nome001000";   // its Cognome passes the filter
+        List<string> names;
+        using (MGADbContext dbCtx = new(_options))
+        {
+            IQueryable<MGAAdesione> rows = dbCtx.MGAAdesione.Where(a => !filtered || a.Cognome.Contains("5"));
+            names = [.. (asc ? rows.OrderBy(a => a.Nome) : rows.OrderByDescending(a => a.Nome)).Select(a => a.Nome)];
+        }
+        counter.Reset();
+        int res = await model.SearchOnSortedColumnAsync(value);
+        Assert.Multiple(() =>
+        {
+            Assert.That(res, Is.EqualTo(names.IndexOf(value)));
+            Assert.That(counter.DbFetches, Is.EqualTo(1), "one read up to the value");
+        });
+    }
+
+    /// <summary>
     /// A sort in memory orders only the rows read, so the search looks among them alone: a value past the last one reads no more.
     /// </summary>
     [Test]

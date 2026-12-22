@@ -10,7 +10,7 @@
     bool clearable = Clearable && Value is not null && !disabled;
 }
 <div class="glazor input-combo @(clearable ? "clearable" : "")" style="anchor-name: @_list.Anchor">
-    <button @attributes="AdditionalAttributes" type="button" role="combobox"
+    <button @attributes="AdditionalAttributes" @ref="_box" type="button" role="combobox"
             class="glazor input-box combo-button @CssClass"
             aria-haspopup="dialog" aria-expanded="@(open ? "true" : "false")" aria-controls="@(open ? _list.ListId : null)"
             @onclick="ToggleAsync">

@@ -6,7 +6,8 @@
 
 @{
     bool allDisabled = InputSupport.IsDisabled(AdditionalAttributes);
-    string name = !string.IsNullOrEmpty(NameAttributeValue) ? NameAttributeValue : _groupName;
+    // not NameAttributeValue, the text of the binding: under @foreach every row would share one radio group
+    string name = AdditionalAttributes?.GetValueOrDefault("name") as string is { Length: > 0 } hostName ? hostName : _groupName;
 }
 <div @attributes="GroupAttributes" role="radiogroup"
      class="glazor input-choice @(Look == ChoiceLook.Buttons ? "buttons" : "radios") @(Vertical ? "vertical" : "") @CssClass @(allDisabled ? "disabled" : "")"

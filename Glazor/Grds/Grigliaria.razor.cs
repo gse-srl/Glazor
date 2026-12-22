@@ -181,7 +181,8 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
     /// <inheritdoc/>
     public override async ValueTask FocusAsync()
     {
-        await mainDivRef.FocusAsync();
+        if (!_cancellationTokenSource.IsCancellationRequested)   // disposed, as when OnPost took the grid off the page: its element is gone
+            await mainDivRef.FocusAsync();
     }
 
     private bool CanSearchOnCurrentSortedColumn()

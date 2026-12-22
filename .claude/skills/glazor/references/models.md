@@ -32,7 +32,7 @@ var data = _model.GetData();
 data.Set(items);                 // wrap this list, not a copy; a read-only one, as an array, is copied
 data.SetAndGoto(items, current); // the same, and make `current` the current row
 data.Add(item);                  // append; it becomes the current row, as with Insert
-data.AddRange(items);            // append; the current row stays
+data.AddRange(items);            // append; the current row stays. A list, not a lazy sequence that reads the model
 data.Insert(0, item);
 data.Remove(item);
 data.RemoveAt(0);
@@ -192,6 +192,7 @@ docs/grigliaria.md.
 | `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** An expression, so the key can take part in queries. A plain key must not be null; members of a composite key may be |
 | `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` materializes everything up front |
 | `MinRowsToRead` | `int` | `1024` | Rows per fetch, clamped to ≥10. Larger means fewer round trips, more memory. Only meaningful when `ReadAll` is `false` |
+| `KeysetPaging` | `bool` | `true` | Starts each page at the last row read, by its values, in place of `Skip`, on SQL Server and SQLite, for a sort pushed down, the base query's own order or the key alone, on plain members; any other order or provider pages by offset, as `false` does. So do a query an override of `CompleteQueryable` or `RefineQueryBeforeExec` orders again, and rows that do not carry the value the database orders by: a `datetime`, `money` or `decimal(18,4)` column the EF model leaves at its default type, a member `RefineQueryBeforeExec` leaves out. A warning in the log says it. Only meaningful when `ReadAll` is `false` |
 | `SpillDirectory` | `string?` | `null` (OS temp) | Where the paged model writes the chunks it evicts from memory. Created if missing. Only meaningful when `ReadAll` is `false` |
 | `AlwaysRestoreCurrentPK` | `bool` | `true` | Re-find the current row by key after a reload, querying more rows if it must; a row the database's filters exclude is not looked for, one only an in-memory filter excludes is looked for to the end |
 | `CreateItemsListFn` | `Func<int, ValueTask<ISortableList<TGridItem>>>?` | `null` | Supply the backing list — the way to opt out of on-disk spilling, with a `new SortableList<TGridItem>(size)` |
@@ -206,7 +207,8 @@ dbContext = DbContextFactory.CreateDbContextAsync()                 one short-li
 CompleteQueryable(dbContext, query, request)                        compose filters + sort, then:
     FilterQueryable(dbContext, query, filterDefs)                       the filters the database applies
     RefineQueryBeforeExec(dbContext, singleItemReload: false, query)    your last touch, before paging
-    query.Skip(rowIndex).Take(count)                                    paging, unless readAll
+    query.Skip(rowIndex).Take(count)                                    paging, unless readAll; with KeysetPaging
+                                                                        Where(from the last row read on).Take(count + 1)
 rows = await query.ToListAsync()                                    the page is read in full, first
     foreach (row in rows):                                          ← so the context is free to be queried
         RefineItemAsync(dbContext, item, BeforeFiltering, ct)
@@ -294,9 +296,9 @@ itself, through a navigation, after a projection or through a cast to a derived 
 The move is told by comparing with the row as it was: the editable model records it at `EditAsync`, but without
 `EditAsync` the list's item is compared as it is, so reload before changing that item in place.
 
-Rows another user inserts or deletes ahead of the rows read are not seen: they shift the offset, and the next window shows
-as many rows twice or never. Over a table others write while the user pages, call `ForceReload` before reading on, or set
-`ReadAll`.
+Where the model pages by offset, not by keyset (`KeysetPaging` above), rows another user inserts or deletes ahead of the
+rows read shift the offset, and the next window shows as many rows twice or never. Over a table others write while the user
+pages, call `ForceReload` before reading on there, or set `ReadAll`.
 
 `ForceReload` does **not** fire the model-changed notification, so if you drive the model directly rather than
 through a grid, re-render yourself.

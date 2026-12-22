@@ -1,6 +1,6 @@
 ---
 name: glazor
-description: How to build data grids and grid-backed pages in a Blazor Server app with the Glazor library — Grigliaria, Treegliaria, MultiSelGrid, GridColumn, in-memory and EF Core models, per-column filters, layout persistence, tree rows via ITreeNode, form inputs (InputChoice, InputAmount, InputCombo, InputMultiCombo) and the dialog/popup/spinner components. Use it whenever a task involves a Glazor type (Grigliaria, GridColumn, DataGridModel, EFDataGridModel, TreeGridModel, AFilterDef, MultiSelGrid, DialogBox, Clamper, KeyAction), a `Glazor.*` namespace, or the `_content/Glazor/` asset path — and also whenever someone adds, changes or debugs a paged, filterable or sortable table or an EditForm in a Blazor project that references Glazor, even if they never name the library. Reach for it before writing grid markup by hand: Glazor grids page rather than virtualize, and the four things that makes necessary — a vertical resizer, an item key, a spinner, and a model built once — are not guessable from the API surface.
+description: How to build data grids and grid-backed pages in a Blazor Server app with the Glazor library — Grigliaria, Treegliaria, MultiSelGrid, GridColumn, in-memory and EF Core models, per-column filters, layout persistence, tree rows via ITreeNode, form inputs (InputChoice, InputAmount, InputDateTime, InputCombo, InputMultiCombo) and the dialog/popup/spinner components. Use it whenever a task involves a Glazor type (Grigliaria, GridColumn, DataGridModel, EFDataGridModel, TreeGridModel, AFilterDef, MultiSelGrid, DialogBox, Clamper, KeyAction), a `Glazor.*` namespace, or the `_content/Glazor/` asset path — and also whenever someone adds, changes or debugs a paged, filterable or sortable table or an EditForm in a Blazor project that references Glazor, even if they never name the library. Reach for it before writing grid markup: Glazor grids page rather than virtualize, and the four things that makes necessary — a vertical resizer, an item key, a spinner, and a model built once — are not guessable from the API surface.
 ---
 
 # Using Glazor
@@ -32,7 +32,7 @@ Every one of these is a silent failure if missing.
 
 Namespaces: `Glazor.Grds` has the components (the two scrollers included), `Glazor.Grds.Decs` the cells a template reuses
 (`DefaultCell`, `DefaultTreeCell`, `DefaultMultiSelCell`), `Glazor.Misc` the dialogs and behaviours,
-`Glazor.Tabs` has `Tabs` and `Tab`. Put those four in `_Imports.razor` or import them per file; either works. A component whose
+`Glazor.Tabs` has `Tabs` and `Tab`, `Glazor.Inputs` the form inputs. Put those five in `_Imports.razor` or import them per file; either works. A component whose
 namespace is not imported only draws a warning (RZ10012) and renders as a raw element, `<tabs>` for instance.
 `Glazor.Grds.Mdls` is the one worth remembering: the models, the selection models **and**
 `GridModelChangeType` live there, and it is *not* `Glazor.Grds`. A missing `using Glazor.Grds.Mdls;` is the
@@ -229,6 +229,7 @@ team rather than a law, but the direction is worth knowing.
 | `DataGridModel<T>` | a list you own | in memory | the default; the page already has the rows |
 | `EditableDataGridModel<T>` | a list you own | in memory | …plus an edit/insert lifecycle |
 | `TreeGridModel<T>` | a flat list of `ITreeNode` rows | in memory | hierarchical rows — `references/trees.md` |
+| `FolderModel<T>` | your rows, with a children function | in memory, each level among siblings | a tree the user sorts and filters — `references/trees.md` |
 | `EFDataGridModel<TDbContext, T>` | the database | **translated to SQL** | the table is too large to load, or filtering must hit an index |
 
 Every model needs to know how to identify a row, so it can keep the current row selected across a reload,
@@ -370,7 +371,7 @@ required — both or neither throws at parameter-set time.
   with its label and its value drawn as in the grid, the hidden columns after a separator; two buttons and
   `Ctrl`+`←`/`→` step through the rows. The button is disabled while every column it lists is in view. A column is listed unless it
   is `Fixed` or has no label; `ShownInRowDialog` on the column decides either way. See `docs/grigliaria.md` § Row dialog.
-- **`ReloadEnabled="true"`** on the grid adds a footer button that reloads an EF model with `ForceReload(true)`, keeping the
+- **`ReloadEnabled="true"`** on the grid adds a footer button that reloads an EF model or a `FolderModel` with `ForceReload(true)`, keeping the
   filters, the sort and the current row; it is disabled during an edit.
 - **A layout of only `Fixed` columns** renders them, and nothing scrolls, with or without a `HorzResizer`.
 
@@ -480,6 +481,7 @@ behaviours `KeyAction`, `MouseAction`, `ResizeObserver`, and in `Glazor.Grds` th
 `Glazor.Inputs` holds Blazor inputs for an `EditForm`, bound with `@bind-Value` as `InputText` is, with a
 `PopupValidationMessage` beside each for the field's messages: `InputChoice` (radio buttons, or buttons side by side),
 `InputAmount` (Blazor's `InputNumber` showing an amount as its culture writes it; a plain number uses `InputNumber`),
+`InputDateTime` (Blazor's `InputDate` for a value with a time, which it keeps from losing digits as the user types; a date alone uses `InputDate`),
 `InputCombo` (a list with a search box, from memory or from a search function, bound to the item's key through `ValueOf`)
 and `InputMultiCombo` (the same list with a tick on each item, bound to an `IReadOnlyList` of the values chosen). The
 label and the help text are the page's own: an `id` on the input for a `label`'s `for`, `aria-labelledby` on an

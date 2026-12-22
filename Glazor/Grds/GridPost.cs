@@ -22,7 +22,7 @@ public sealed class GridPost<TGridItem>
     public bool Inserting { get; }
 
     /// <summary>
-    /// Shows the message on the editor of the property, or on the row heading when no editor shows it; the next change to that
+    /// Shows the message on the editor of the property, or on the Post button when no editor shows it; the next change to that
     /// property, or the next post, clears it.
     /// </summary>
     public void AddError(string propertyName, string message) => _addError(propertyName, message);

@@ -469,7 +469,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
         if (order is { Count: > 0 })
             return ItemKey.OrderBy(query, [.. order.Select(k => (GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!, k.Asc))]);
         return typeof(IOrderedQueryable<TGridItem>).IsAssignableFrom(query.Expression.Type)
-            ? ItemKey.ThenBy((IOrderedQueryable<TGridItem>)query, true)
+            ? ItemKey.AfterTheHostOrder((IOrderedQueryable<TGridItem>)query)
             : ItemKey.WithTheKeyAfterTheLastOrdering(query)   // an AsNoTracking or a Where may follow the OrderBy
                 ?? (ItemKeyHelper<TGridItem>.HasOrdering(query.Expression) ? query : ItemKey.OrderBy(query));   // ordered before a projection from another type: left as it is
     }
@@ -858,11 +858,7 @@ public class EFFolderModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IFold
 
     /// <inheritdoc/>
     /// <remarks>The key must be a single value, a number, a string, a <see cref="Guid"/> or a date: false for a composite <see cref="ItemKeyExpr"/>.</remarks>
-    public bool CanSaveTreeState() => _canSaveTreeState ??= IsSingleValue(Nullable.GetUnderlyingType(ItemKey.KeyType) ?? ItemKey.KeyType);
-
-    private static bool IsSingleValue(Type keyType) => keyType.IsPrimitive || keyType.IsEnum || keyType == typeof(string)
-        || keyType == typeof(decimal) || keyType == typeof(Guid) || keyType == typeof(DateTime) || keyType == typeof(DateTimeOffset)
-        || keyType == typeof(DateOnly) || keyType == typeof(TimeOnly);
+    public bool CanSaveTreeState() => _canSaveTreeState ??= TreeKeys.IsSingleValue(Nullable.GetUnderlyingType(ItemKey.KeyType) ?? ItemKey.KeyType);
 
     /// <inheritdoc/>
     /// <remarks>A folder found gone at the last build is left out, with a warning.</remarks>

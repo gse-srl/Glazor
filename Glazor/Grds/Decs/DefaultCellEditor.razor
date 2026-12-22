@@ -2,6 +2,7 @@
 
 @using System.Linq.Expressions
 @using System.Reflection
+@using Glazor.Inputs
 @using Glazor.Misc
 @using Microsoft.AspNetCore.Components.Forms
 
@@ -14,7 +15,8 @@
         tabindex="@(Param.Column.GetEditRenderer() != null ? "-1" : _editor == null ? "0" : null)"
         @onfocusin="@(() => Param.Grid.EditCellFocused(ColumnName))">
     <div class="glazor editor">
-        <CascadingValue Value="EditContext">
+        @* fixed, as in EditForm: one that is not gives an input its old value again before the new one *@
+        <CascadingValue @key="EditContext" Value="EditContext" IsFixed="true">
             @if (Param.Column.GetEditRenderer() is { } renderer)
             {
                 @renderer(new DecoratorContext<TGridItem, object>(Item, Param.Model.GetValue(Item, Param.ColIdx), Param.RowIdx, Param.Column))
@@ -99,10 +101,6 @@
             p.SetValue(item, v);
             parameters["Value"] = v;
         });
-        if (type == typeof(TimeOnly))
-            parameters["Type"] = InputDateType.Time;
-        else if (type == typeof(DateTime) || type == typeof(DateTimeOffset))
-            parameters["Type"] = InputDateType.DateTimeLocal;   // as DateDef.GetInputDateType: a date input would drop the time
         if (type.IsEnum)
             parameters["ChildContent"] = Options(type, type != typeof(T));
         return new(item, p, input, parameters, typeof(PopupValidationMessage<T>), new()
@@ -136,8 +134,10 @@
         if (type == typeof(int) || type == typeof(long) || type == typeof(short) || type == typeof(float) || type == typeof(double)
                 || type == typeof(decimal))
             return typeof(InputNumber<>).MakeGenericType(declared);
-        if (type == typeof(DateTime) || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset))
+        if (type == typeof(DateOnly))
             return typeof(InputDate<>).MakeGenericType(declared);
+        if (type == typeof(DateTime) || type == typeof(TimeOnly) || type == typeof(DateTimeOffset))
+            return typeof(InputDateTime<>).MakeGenericType(declared);
         if (type.IsEnum)
             return typeof(InputSelect<>).MakeGenericType(declared);
         return null;

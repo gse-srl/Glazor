@@ -14,6 +14,8 @@ public sealed record NodePath(IReadOnlyList<object> Keys)
 {
     private readonly IReadOnlyList<object> _keys = Keys ?? throw new ArgumentNullException(nameof(Keys));
     private string? _text;
+    // The default encoder escapes the "+" of a date's offset in a key read back, and not in a live one
+    private static readonly JsonSerializerOptions textOptions = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     /// <summary>The keys of the nodes on the path, the root's first and the node's own last.</summary>
     // Setting the keys, with a with expression too, drops the cached text
@@ -27,7 +29,7 @@ public sealed record NodePath(IReadOnlyList<object> Keys)
         }
     }
 
-    private string Text => _text ??= JsonSerializer.Serialize(Keys);
+    private string Text => _text ??= JsonSerializer.Serialize(Keys, textOptions);
 
     /// <inheritdoc/>
     public bool Equals(NodePath? other) => other is not null && Text == other.Text;
@@ -55,6 +57,14 @@ public sealed record TreeState(IReadOnlyList<NodePath> Expanded, [property: Json
 
     /// <inheritdoc/>
     public override int GetHashCode() => HashCode.Combine(Zoom, Expanded.Distinct().Count());   // Equals compares them as a set
+}
+
+internal static class TreeKeys
+{
+    // Whether JSON writes a key of this type and reads it back as itself
+    internal static bool IsSingleValue(Type keyType) => keyType.IsPrimitive || keyType.IsEnum || keyType == typeof(string)
+        || keyType == typeof(decimal) || keyType == typeof(Guid) || keyType == typeof(DateTime) || keyType == typeof(DateTimeOffset)
+        || keyType == typeof(DateOnly) || keyType == typeof(TimeOnly);
 }
 
 // The keys go with the default options both ways, as the model reads them back and as Equals compares them: the host's own

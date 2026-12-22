@@ -38,9 +38,29 @@ internal sealed class ItemKeyHelper<TGridItem>
     /// <summary>The type of the key, the member's own for a plain key.</summary>
     internal Type KeyType => Body(_keyExpr).Type;
 
+    /// <summary>The key's members, each boxed, in the order the key orders by; the key itself for a plain key.</summary>
+    internal IReadOnlyList<Expression<Func<TGridItem, object>>> Parts => _parts;
+
+    internal IReadOnlyList<Func<TGridItem, object>> PartFns => _partFns ??= _parts.Select(p => p.Compile()).ToArray();
+
     internal IOrderedQueryable<TGridItem> OrderBy(IQueryable<TGridItem> query) => ThenBy(query.OrderBy(_parts[0]), true, 1);
 
     internal IOrderedQueryable<TGridItem> ThenBy(IOrderedQueryable<TGridItem> query, bool ascending) => ThenBy(query, ascending, 0);
+
+    // After the host's own order, in the direction of the OrderBy that starts it, as after a sort's first key: an index on that
+    // column then serves the order, backwards for a descending one
+    internal IOrderedQueryable<TGridItem> AfterTheHostOrder(IOrderedQueryable<TGridItem> query) => ThenBy(query, StartsAscending(query.Expression), 0);
+
+    private static bool StartsAscending(Expression query)
+    {
+        while (query is MethodCallExpression call && call.Arguments.Count > 0 && typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type))
+        {
+            if (call.Method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending))
+                return call.Method.Name is nameof(Queryable.OrderBy);
+            query = call.Arguments[0];
+        }
+        return true;
+    }
 
     // By the sort keys, then by the key in the first one's direction: a total order, for paging by offset
     internal IOrderedQueryable<TGridItem> OrderBy(IQueryable<TGridItem> query, IReadOnlyList<(Expression<Func<TGridItem, object?>> Expr, bool Asc)> keys)
@@ -71,6 +91,20 @@ internal sealed class ItemKeyHelper<TGridItem>
         return false;
     }
 
+    // Whether the last OrderBy or ThenBy of the query is the one OrderBy above ends with, on the key's last member: one after it
+    // ordered the query again
+    internal bool IsOrderedLastByTheKey(Expression query)
+    {
+        while (query is MethodCallExpression call && call.Arguments.Count > 0 && typeof(IQueryable).IsAssignableFrom(call.Arguments[0].Type)
+            && !QueryOrder.IsSetOperation(call))
+        {
+            if (call.Method.Name is nameof(Queryable.OrderBy) or nameof(Queryable.OrderByDescending) or nameof(Queryable.ThenBy) or nameof(Queryable.ThenByDescending))
+                return call.Arguments.Count == 2 && (call.Arguments[1] is UnaryExpression { NodeType: ExpressionType.Quote } quote ? quote.Operand : call.Arguments[1]) == _parts[^1];
+            query = call.Arguments[0];
+        }
+        return false;
+    }
+
     // The key right after the last OrderBy or ThenBy, when every call that follows keeps the row type (AsNoTracking, Include,
     // Where, a Select to the same type); null when one does not, or there is no ordering
     internal IQueryable<TGridItem>? WithTheKeyAfterTheLastOrdering(IQueryable<TGridItem> query)
@@ -84,7 +118,7 @@ internal sealed class ItemKeyHelper<TGridItem>
             {
                 if (query.Provider.CreateQuery<TGridItem>(call) is not IOrderedQueryable<TGridItem> ordered)
                     return null;
-                Expression completed = ThenBy(ordered, true).Expression;
+                Expression completed = AfterTheHostOrder(ordered).Expression;
                 for (int i = following.Count - 1; i >= 0; i--)
                 {
                     // IQueryable<> is covariant: a call over a type derived from the row's cannot take a ThenBy over the row type
@@ -102,7 +136,7 @@ internal sealed class ItemKeyHelper<TGridItem>
 
     internal int Compare(TGridItem gi1, TGridItem gi2)
     {
-        foreach (Func<TGridItem, object> part in _partFns ??= _parts.Select(p => p.Compile()).ToArray())
+        foreach (Func<TGridItem, object> part in PartFns)
         {
             object v1 = part(gi1), v2 = part(gi2);
             int res = Object.ReferenceEquals(v1, v2) ? 0     // both null too

@@ -42,7 +42,8 @@
                    aria-expanded="true" aria-controls="@_list.ListId" aria-autocomplete="list" aria-activedescendant="@(_list.Active >= 0 ? _list.OptionId(_list.Active) : null)"
                    aria-label="@Texts.Get(TextKeys.Search)"
                    @bind:get="_list.Search" @bind:set="_list.SearchChangedAsync" @bind:event="oninput" />
-            <div @ref="_list.ListRef" id="@_list.ListId" role="listbox" aria-multiselectable="true" class="glazor combo-list multi">
+            @* a label around the input passes a click on its text to the box, which would close the list: not from here *@
+            <div @ref="_list.ListRef" id="@_list.ListId" role="listbox" aria-multiselectable="true" class="glazor combo-list multi" @onclick:preventDefault>
                 @for (int i = 0; i < _list.Shown.Count; i++)
                 {
                     Option option = _list.Shown[i];
@@ -66,7 +67,7 @@
                 }
             </div>
             @* a live region, drawn with the list so that a note that changes is read; a listbox holds options only *@
-            <div role="status" class="glazor combo-status">
+            <div role="status" class="glazor combo-status" @onclick:preventDefault>
                 @if (_list.Loading)
                 {
                     <div class="glazor combo-note">@Texts.Get(TextKeys.Loading)</div>

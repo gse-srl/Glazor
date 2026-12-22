@@ -203,7 +203,7 @@ public class FilterDefFactory : JsonConverter<AFilterDef>
                     def = ReadDef(ref reader);
                     break;
                 default:
-                    reader.Skip();  // skip the value
+                    reader.TrySkip();  // skip the value
                     break;
             }
         }

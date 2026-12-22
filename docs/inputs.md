@@ -1,10 +1,10 @@
 # Inputs
 
-The form inputs of `Glazor.Inputs`: a choice among a few items, an amount, a combo with a search box and a combo of several
-choices.
+The form inputs of `Glazor.Inputs`: a choice among a few items, an amount, a date and time, a combo with a search box and a
+combo of several choices.
 
-The four inputs are Blazor inputs: `InputChoice`, `InputCombo` and `InputMultiCombo` derive from `InputBase`, `InputAmount`
-from `InputNumber`. They are used as `InputText` or `InputSelect` are: bound with `@bind-Value` inside an `EditForm`, where
+They are Blazor inputs: `InputChoice`, `InputCombo` and `InputMultiCombo` derive from `InputBase`, `InputAmount` from
+`InputNumber`, `InputDateTime` from `InputDate`. They are used as `InputText` or `InputSelect` are: bound with `@bind-Value` inside an `EditForm`, where
 each tells the edit context about a change and shows the field's validation state, with a `PopupValidationMessage` beside
 it for the field's messages. The form needs no model class: [values kept by name](#values-kept-by-name) bind the same way.
 
@@ -20,6 +20,7 @@ edit grid page uses the combo as a cell editor.
 - [Labels and help texts](#labels-and-help-texts)
 - [InputChoice](#inputchoice)
 - [InputAmount](#inputamount)
+- [InputDateTime](#inputdatetime)
 - [InputCombo](#inputcombo)
 - [InputMultiCombo](#inputmulticombo)
 - [Values kept by name](#values-kept-by-name)
@@ -141,6 +142,25 @@ taken only where it belongs: under a culture whose decimal separator is the comm
 **The numeric keypad's decimal key writes the culture's separator.** That key types a point on any keyboard, so under a
 culture that writes a comma an amount typed on the keypad would be refused: the input's module writes the comma instead.
 One listener serves every amount of the page, and an input whose separator is the point asks for no module.
+
+## InputDateTime
+
+A date and time, or a time: Blazor's `InputDate` over a `DateTime`, a `DateTimeOffset` or a `TimeOnly`, nullable or not. The
+date filter and the grid's cell editors use it for those types. A date alone needs no more than `InputDate` itself.
+
+```razor
+<InputDateTime @bind-Value="_order.ShipAt" />
+<InputDateTime @bind-Value="_order.OpensAt" step="1" />
+```
+
+It shows a time for a `TimeOnly` and a date and time for the others, unless `Type` says otherwise. The rest is
+`InputDate`'s, its look included: it takes the page's own styles, not the theme's.
+
+**It keeps the digits as they are typed.** Chrome and Edge report a date after each digit of its year. `InputDate` gives it
+back with the seconds, `09:00:00` where the browser has `09:00`, so the box is set again while the user types, and `2025`
+typed over another year can become `0025`, the more so the slower the server answers. `InputDateTime` leaves out the seconds
+when they are zero, as the browser does, and the box is left alone. Seconds that are not zero show, and `step="1"` lets the
+user type them.
 
 ## InputCombo
 
@@ -352,11 +372,13 @@ Esc with the list closed cancels the row.
 
 ## Theming
 
-The inputs take the editors' properties, each with the fallback an editor in a grid has, and the theme's own for the rest.
+The inputs, but for `InputDateTime`, take the editors' properties, each with the fallback an editor in a grid has, and the
+theme's own for the rest.
 
 | Property | Falls back to | Used for |
 | --- | --- | --- |
 | `--glazor-editor-bg` | `--glazor-popup-bg` | The background of a box and of a button of a choice |
+| `--glazor-fg` | | The text of a box and of a button of a choice; by default the page's own colour |
 | `--glazor-editor-border` | `--glazor-header-border` | Their border |
 | `--glazor-editor-focus` | `--glazor-primary-bg` | The focus ring, and the radio buttons' accent |
 | `--glazor-message-border` | | An invalid input |

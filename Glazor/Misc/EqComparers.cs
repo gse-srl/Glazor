@@ -30,14 +30,15 @@ public static class EqComparers
     public static IEqualityComparer<HashSet<T>> ForHashSet<T>()
     {
         IEqualityComparer<HashSet<T>> sets = HashSet<T>.CreateSetComparer();
-        return EqualityComparer<HashSet<T>>.Create(sets.Equals, s => s.Count);   // the BCL hashes with the default comparer, not the set's
+        // Between sets of different comparers the BCL checks one way only; and it hashes with the default comparer, not the set's
+        return EqualityComparer<HashSet<T>>.Create((x, y) => x?.Count == y?.Count && sets.Equals(x, y) && sets.Equals(y, x), s => s.Count);
     }
 
     /// <summary>Compares two sorted sets by the items they hold: <see cref="SortedSet{T}.CreateSetComparer()"/>.</summary>
     public static IEqualityComparer<SortedSet<T>> ForSortedSet<T>()
     {
         IEqualityComparer<SortedSet<T>> sets = SortedSet<T>.CreateSetComparer();
-        return EqualityComparer<SortedSet<T>>.Create(sets.Equals, s => s.Count);   // as ForHashSet
+        return EqualityComparer<SortedSet<T>>.Create((x, y) => x?.Count == y?.Count && sets.Equals(x, y) && sets.Equals(y, x), s => s.Count);   // as ForHashSet
     }
 
     /// <summary>Compares two sorted sets by the items they hold, each compared with <paramref name="itemsComparer"/>.</summary>

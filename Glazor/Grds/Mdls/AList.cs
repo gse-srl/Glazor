@@ -48,6 +48,8 @@ public abstract class AList<T> : IList<T>, IReadOnlyList<T>
     }
 
     /// <summary>Appends the items at the end with a single change notice; unlike <see cref="Add"/>, it leaves the current row where it is.</summary>
+    /// <param name="items">The items to append. Pass a list, not a lazy sequence that reads the model: the model would sync while the
+    /// items are added, and leave the later ones out of the view until its next change.</param>
     public void AddRange(IEnumerable<T> items)
     {
         OnChange(default);

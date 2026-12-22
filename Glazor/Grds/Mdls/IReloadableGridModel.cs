@@ -1,6 +1,6 @@
 ﻿namespace Glazor.Grds.Mdls;
 
-/// <summary>A model over an external store, such as a database, whose rows can be read again, all of them or one.</summary>
+/// <summary>A model whose rows can be read again, all of them or one: from a database, or from the functions its host gave it.</summary>
 public interface IReloadableGridModel<TGridItem> : IGridModel<TGridItem>
 {
     /// <summary>

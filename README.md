@@ -30,7 +30,7 @@ needs: see [Getting started](https://github.com/gse-srl/Glazor/blob/main/docs/ge
 | **[Grigliaria](https://github.com/gse-srl/Glazor/blob/main/docs/grigliaria.md)** | The data grid in depth — columns, filters, layout, keyboard, templates |
 | **[Data models](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md)** | `GridModel`, `DataGridModel`, `EFDataGridModel`, editing |
 | **[Architecture & components](https://github.com/gse-srl/Glazor/blob/main/docs/Technical_Documentation.md)** | Namespaces, and the `Popup`/`DialogBox`/`Spinner`/`Tabs` family |
-| **[Inputs](https://github.com/gse-srl/Glazor/blob/main/docs/inputs.md)** | Form inputs: `InputChoice`, `InputAmount`, `InputCombo` and `InputMultiCombo` |
+| **[Inputs](https://github.com/gse-srl/Glazor/blob/main/docs/inputs.md)** | Form inputs: `InputChoice`, `InputAmount`, `InputDateTime`, `InputCombo` and `InputMultiCombo` |
 | **[AI skill](https://github.com/gse-srl/Glazor/blob/main/.claude/skills/glazor/SKILL.md)** | For Claude Code: how to use Glazor, the gotchas included |
 
 To use the skill in your own project, copy the `.claude/skills/glazor` folder into your project's `.claude/skills/`,
@@ -53,6 +53,8 @@ taken from the tag that matches your Glazor version. Its code samples are compil
   plaintext MessagePack, in the OS temp directory unless `SpillDirectory` says otherwise. See
   [Data models › Paging stores rows on disk](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md#paging-stores-rows-on-disk).
 - **`DataGridModel<TGridItem>`** / **`GridModel<TGridItem>`** — in-memory lists.
+- **`FolderModel<TGridItem>`** / **`EFFolderModel<TDbContext, TGridItem>`** — trees for `Treegliaria`, in memory or read from
+  the database one folder at a time; each level is sorted among siblings, and a filter keeps the parents of a match.
 - **`Editable*`** variants for insert/edit/cancel flows.
 
 **UI essentials**
@@ -62,7 +64,7 @@ taken from the tag that matches your Glazor version. Its code samples are compil
 
 **Form inputs**
 
-`InputChoice`, `InputAmount`, `InputCombo`, `InputMultiCombo`: Blazor inputs for an `EditForm`, bound with `@bind-Value`
+`InputChoice`, `InputAmount`, `InputDateTime`, `InputCombo`, `InputMultiCombo`: Blazor inputs for an `EditForm`, bound with `@bind-Value`
 as `InputText` is. See [Inputs](https://github.com/gse-srl/Glazor/blob/main/docs/inputs.md).
 
 **Localized** — the components' own texts come in English and Italian and follow the current UI culture; a host
@@ -112,7 +114,7 @@ with the zoom bar above.
 - **Reflection** — persisting a grid's state (`Memento`) uses the reflection-based `System.Text.Json` serializer and runtime
   type loading; it does not work with a source-generated serializer context, trimming or ahead-of-time publishing. Glazor is
   not trimmable.
-- **Entity Framework Core 10 or later**, only for the paged models: `EFDataGridModel` and `EditableEFDataGridModel` ship in
+- **Entity Framework Core 10 or later**, only for the EF models: `EFDataGridModel`, `EditableEFDataGridModel` and `EFFolderModel` ship in
   the separate `Glazor.EntityFrameworkCore` package, which references `Microsoft.EntityFrameworkCore` 10.0.0 or later. It is
   built against EF Core 10.0.0 and tested on a later 10.0 patch; a newer EF Core is accepted and works as long as EF keeps the API the package uses. The
   database provider is the host's own package; Glazor is used and tested on SQL Server, and its test suite and demo run on

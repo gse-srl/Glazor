@@ -24,20 +24,16 @@
     <td style="@(Param.Grid.RowHeight == null ? "" : $"height:{Param.Grid.RowHeight}px")" align="center">
         @{
             @if (isEditedRow && Param.Grid.IsEditingInPlace) {
-                @* every error of the row, those of editors scrolled out of the column window included *@
+                @* every error of the row, those no editor in view shows included *@
                 List<string> allErrors = Param.Grid.GetEditContext()?.GetValidationMessages().ToList() ?? [];
                 <span class="glazor rowedit">
+                    @* Enter on Cancel is taken there, before the grid's Enter posts the row *@
                     <button type="button" class="btnRowCancel" title="@Texts.Get(TextKeys.Cancel)" aria-label="@Texts.Get(TextKeys.Cancel)"
-                            @onclick="@(async () => await Param.Grid.CancelAsync())"></button>
+                            @onclick="@(async () => await Param.Grid.CancelAsync())"><KeyAction Key="Enter" OnKey="@(async evt => await Param.Grid.CancelAsync())"/></button>
                     <button type="button" class="@(allErrors.Count > 0 ? "btnRowPost invalid" : "btnRowPost")"
                             title="@string.Join(Environment.NewLine, allErrors.Prepend(Texts.Get(TextKeys.Post)))" aria-label="@Texts.Get(TextKeys.Post)"
                             @onclick="@(async () => await Param.Grid.PostAsync())"></button>
                 </span>
-                @* errors no editor shows: whole-row ones, and those of properties with no editor *@
-                if (Param.Grid.RowErrors().ToList() is { Count: > 0 } errors) {
-                    <i class="glazor message-icon row-errors" role="img" title="@string.Join(Environment.NewLine, errors)"
-                       aria-label="@string.Join(" ", errors)"></i>
-                }
                 @* the stop before the column window, when no column is fixed and no header cell holds it *@
                 if (!Param.Grid.ShowHeader && Param.Grid.HasLeadingEditEdge()) {
                     <EditEdge TGridItem="TGridItem" Grid="@Param.Grid" Step="-1" />
@@ -57,10 +53,10 @@
             }
         }
         @if (Param.Grid.IsCellCursorEnabled()) {
-            // at cell level
+            // at cell level; not on the edited row, where it would stop the clicks on Cancel and Post
             <MouseAction Type="MouseAction.MouseType.Click" BindAncestorWithTag="td"
                 OnMouse="@(async (evt) => await Param.Grid.RowClickedAsync(Param.RowIdx, null))"
-                Enabled="@(!Param.Model.IsCurrentRowFrozen() || Param.Grid.IsFastEdit)"/>
+                Enabled="@(!Param.Model.IsCurrentRowFrozen() || Param.Grid.IsFastEdit && !isEditedRow)"/>
             <MouseAction Type="MouseAction.MouseType.DblClick" BindAncestorWithTag="td"
                 OnMouse="@(async (evt) => await Param.Grid.DblClickAsync(Param.RowIdx, null))"
                 Enabled="@(!Param.Model.IsCurrentRowFrozen())"/>

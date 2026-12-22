@@ -18,8 +18,12 @@ dotnet test Glazor.Tests/Glazor.Tests.csproj
   outside it fails them.
 - The tests of the components' `.razor.js` modules run under Node. Without Node they are skipped, not failed: install it
   before you trust a green run that touched JavaScript.
-- The tests run on SQLite, in memory. Glazor itself is used and tested on SQL Server; another provider may order rows
-  differently, as the [roadmap](ROADMAP.md) says, and support for one is a welcome contribution.
+- The tests run on SQLite, in memory, but for the keyset paging ones that need SQL Server's types. Those are skipped, not
+  failed, unless `GLAZOR_SQLSERVER` holds a connection string to a server where they may create a database, dropped at the
+  end; on Windows LocalDB does, with `Server=(localdb)\MSSQLLocalDB;Integrated Security=true`. Set it before you trust a
+  green run that touched `EFDataGridModel`'s paging; the build on GitHub does.
+- Glazor itself is used and tested on SQL Server; another provider may order rows differently, as the
+  [roadmap](ROADMAP.md) says, and support for one is a welcome contribution.
 
 To see a change in the components, run the demo and open the address it prints:
 

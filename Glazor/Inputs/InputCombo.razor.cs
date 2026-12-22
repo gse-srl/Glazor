@@ -90,6 +90,7 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
     private bool _itemKnown;
     private IReadOnlyList<TItem>? _itemsSearched;
     private int _countSearched;
+    private ElementReference _box;
 
     /// <summary>Creates the input; its parameters come from the page.</summary>
     public InputCombo()
@@ -173,6 +174,7 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
     private async Task ClearAsync()
     {
         await _list.CloseAsync();
+        await _box.FocusAsync();   // the clear button goes with the value: the focus would fall to the page
         _itemKnown = false;
         _itemOfValue = default;
         _valueOfItem = default;

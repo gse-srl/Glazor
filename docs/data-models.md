@@ -18,6 +18,7 @@ decision when adding a grid.
 | `EFDataGridModel<TDbContext, T>` | The database | **Translated to SQL** | Tables too large to load, or filtering that should be indexed |
 | `EditableEFDataGridModel<…>` | The database | Translated to SQL | …plus insert / edit / cancel |
 | `TreeGridModel<T>` | A hierarchy (`T : ITreeNode`) | In memory | With `Treegliaria` |
+| `FolderModel<T>` | A hierarchy of your own rows | In memory, each level among siblings | With `Treegliaria`, sorted and filtered as a tree |
 | `EFFolderModel<TDbContext, T>` | The database, a tree of folders and leaves | In memory, over the rows read | With `Treegliaria`, children read when a folder opens |
 
 All of them implement `IGridModel<T>`. The ones `Grigliaria` and `Treegliaria` take implement `IDataGridModel<T>`;
@@ -66,8 +67,8 @@ The list `GetData()` returns is not checked: leave it alone while an edit or ins
 `ContainsSearchAsync(column, text, forward, startFrom)` returns the next row, or the previous one, whose value in the column
 contains the text, ignoring case, and a negative number when there is none. The row it starts from is included, and a value
 that is not a string is matched on its text. No grid calls it: it is for a page's own "Find" box. `DataGridModel`,
-`EFDataGridModel` and `EFFolderModel` support it, as `CanDoContainsSearch()` says. A paged model reads on as far as the
-search needs, querying the database as it goes.
+`FolderModel`, `EFDataGridModel` and `EFFolderModel` support it, as `CanDoContainsSearch()` says; a tree is not searched
+inside its collapsed folders. A paged model reads on as far as the search needs, querying the database as it goes.
 
 ```razor
 <input @bind="_find" aria-label="Find" />
@@ -116,12 +117,16 @@ var data = _model.GetData();
 data.Set(items);                 // wrap this list, not a copy; a read-only one, as an array, is copied
 data.SetAndGoto(items, current); // the same, and make `current` the current row
 data.Add(item);                  // append; it becomes the current row, as with Insert
-data.AddRange(items);            // append; the current row stays
+data.AddRange(items);            // append; the current row stays. A list, not a lazy sequence that reads the model
 data.Insert(0, item);
 data.Remove(item);
 data.RemoveAt(0);
 data.Clear();
 ```
+
+`AddRange` marks the model as changed, then reads the sequence. One that asks the model as it goes, `fresh.Where(p =>
+_model.RowIndexOf(p) < 0)` for one, makes the model sync halfway, and the rows added after that stay out of a sorted or
+filtered view until the next change. End such a sequence with `.ToList()`.
 
 Or seed it through the constructor:
 
@@ -270,9 +275,63 @@ ids in a set and stamp `Expanded` from it while flattening the fresh data. The e
 [Architecture › Treegliaria](Technical_Documentation.md#treegliaria).
 
 Sorting and filtering are `DataGridModel`'s, row by row over the flat list, so a sort can move a child under another parent
-and a filter can keep a child without its parent. What a sorted or filtered tree means is left to the model: until it
-decides, set `Sortable="false"` and `Filterable="false"` on the tree's columns, as the demo does. Over a database,
-[`EFFolderModel`](#effoldermodeltdbcontext-tgriditem) sorts each level and filters keeping the parents.
+and a filter can keep a child without its parent. What a sorted or filtered tree means is left to the model: over
+`TreeGridModel`, set `Sortable="false"` and `Filterable="false"` on the tree's columns.
+[`FolderModel`](#foldermodelt) in memory, and [`EFFolderModel`](#effoldermodeltdbcontext-tgriditem) over a
+database, sort each level and filter keeping the parents.
+
+### `FolderModel<T>`
+
+An in-memory tree for `Treegliaria` that sorts and filters as a tree, as `EFFolderModel` does over a database. The rows are
+your own records, not `ITreeNode`s: you give the roots and each row's children, and the model keeps the nodes, what is
+expanded and the children it was given. The demo's Tree page uses one.
+
+```csharp
+private readonly List<Place> _roots = LoadRoots();
+private FolderModel<Place> _tree = null!;
+
+protected override void OnInitialized()
+{
+    _tree = new()
+    {
+        RootsFn = () => _roots,
+        ChildrenFn = p => p.Children,
+        ItemKeyFn = p => p.Id,
+        IsFolderFn = p => p.IsRegion,   // without it every row shown is asked for its children, to know it is a folder
+    };
+}
+```
+
+- **Sort.** Each level is sorted among siblings, by every key, so children stay under their parent; with no sort the rows
+  come in the order `RootsFn` and `ChildrenFn` give.
+- **Loading.** `RootsFn` is asked at the first build, and `ChildrenFn` the first time a folder opens, once per row for all
+  its places; what they give is kept until `ForceReload`. A folder not asked yet shows an expander; once asked and empty it
+  shows none. With `IsFolderFn` false a row is a leaf, whose children are never asked for; without `IsFolderFn` every row
+  shown is asked, to know whether it has children. `ChildrenFn` runs during the grid's render, with no spinner: it is for
+  children at hand or quick to get.
+- **Filters** keep a row that matches, or one with a match loaded below it, collapsed too. A folder never opened has nothing
+  loaded below it, so only its own values count, as on `EFFolderModel`; without `IsFolderFn` its direct children are loaded
+  once it is shown, and count too. The expander shows that a folder has children whether or not the filter shows any: a
+  folder kept by its own values whose children the filter hides keeps it, and opens on nothing.
+- **Expand and collapse** go through `SetExpandedAsync`, as the grid's expander does. The model keeps the folders expanded,
+  by their path, through a sort, a filter and `ForceReload`.
+- **Reload.** When the data changes, call `ForceReload(true)`: it drops what was given, and the next sync asks again for the
+  roots and the children of the folders expanded, keeping the current row; `ForceReload(false)` drops the current row too.
+  `ReloadItemAsync(rowIndex)` asks again for the children of the row's parent, the roots for a root, and of any other
+  parent it is under, and returns `false` when the row is no longer there or a filter hides it. It is an
+  `IReloadableGridModel`, so `ReloadEnabled` gives the grid its Reload button. A reload asks again only for the folders expanded, so under a filter a collapsed folder kept by a match
+  below it hides until the filter is cleared.
+- **The current row** stays on its node through a change, or goes to its nearest ancestor still shown when a filter hides
+  it or a folder above it collapses.
+- **Several parents.** A row under two folders has a place under each, expanded on its own, as on `EFFolderModel`; its
+  children are asked once for both.
+- **Saving what is expanded.** It is an `ITreeStateGridModel`: `Treegliaria`'s memento saves the folders expanded, see
+  [Architecture › Treegliaria](Technical_Documentation.md#treegliaria). The keys must be single values of one type, a
+  number, a string, a `Guid` or a date; over others `CanSaveTreeState()` is false and the memento is the plain one. A state
+  restored while `RootsFn` gives no roots waits for them, so a page may restore its memento before its data is there, then
+  call `ForceReload(true)`.
+- **Not supported:** the search on the sorted column, as the rows are not in one order, editing, expand all and zoom: it is
+  no `IFolderGridModel`, despite its name, so `Treegliaria` shows no zoom bar.
 
 ## `EFDataGridModel<TDbContext, TGridItem>`
 
@@ -314,6 +373,7 @@ protected override void OnParametersSet()
 | `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** The key, as an expression so it can take part in queries. A composite key is an anonymous type, a record, a class whose constructor takes its properties, or a tuple, `x => new { x.Policy, x.Number }` or `x => ValueTuple.Create(x.Policy, x.Number)` (an expression takes no tuple literal, so not `(x.Policy, x.Number)`): each member comparable, the whole compared by value. A class that does not compare by value is refused with `InvalidOperationException` on first use. A plain key must not be null; members of a composite key may be. |
 | `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` reads every row in one query. Filters and sorting work as with `false`: a change runs the query again. |
 | `MinRowsToRead` | `int` | `1024` | Rows per fetch; clamped to a minimum of 10. Larger means fewer round trips and more memory. Only meaningful when `ReadAll` is `false`. |
+| `KeysetPaging` | `bool` | `true` | Reads each page after the last row read, by its values, in place of skipping the rows read, on SQL Server and SQLite where the order allows it: see [Keyset paging](#keyset-paging). `false` pages by offset everywhere. Only meaningful when `ReadAll` is `false`. |
 | `SpillDirectory` | `string?` | `null` (OS temp) | Where evicted row chunks are written when paging. See [Paging stores rows on disk](#paging-stores-rows-on-disk). |
 | `AlwaysRestoreCurrentPK` | `bool` | `true` | Re-find the current row by key after a reload, reading on past the rows read if it must. One query first asks the database whether its filters still admit the row, so a row they exclude is not looked for; a row only a filter applied in memory excludes is looked for to the end of the table. |
 | `CreateItemsListFn` | `Func<int, ValueTask<ISortableList<TGridItem>>>?` | `null` | Supply your own backing list. By default a paged model gets an `OnDiskChunkedList` and a `ReadAll` one a `SortableList`, a plain in-memory list: `size => ValueTask.FromResult<ISortableList<T>>(new SortableList<T>(size))` keeps a paged model's rows in memory too. |
@@ -325,7 +385,7 @@ order they run:
 
 | Member | Runs | Use it to |
 | --- | --- | --- |
-| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs` and `SortedColumns`, every sort key in order. Composes the pushed-down filters, through `FilterQueryable`, the keys the database sorts and the `Skip`/`Take`. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
+| `CompleteQueryable(dbContext, query, request)` | Once per fetch, before the query executes; also once when a restore asks whether the filters still admit the current row's key, with `ReadAll` true, `RequestedCount` 0 and no sort, a query that must stay unpaged, and in the same way when the type-ahead counts the rows before a value beyond the rows read. The `ReadRequest` carries `ReadAll`, `RowIndex`, `RequestedCount`, `FilterDefs`, `SortedColumns`, every sort key in order, and `From`, the last row read under `KeysetPaging`. Composes the pushed-down filters, through `FilterQueryable`, the rows from `From` on, the keys the database sorts and the `Skip`/`Take`, with no `Skip` when the page starts at a row. | Change how sorting or paging is translated. Call `base` unless you replace the whole pipeline, with the request as it is: the model takes the end of the data and the next offset from `RowIndex` and `RequestedCount`, and applies the same filters and sort in memory and to single-row reloads. To change which rows a filter admits, override `FilterQueryable`. |
 | `FilterQueryable(dbContext, query, filterDefs)` | Inside `CompleteQueryable`, before the sort; also in a single-row `ReloadItemAsync`, which decides with it whether the row still passes the filters. | Change how filters are translated, or which rows a filter admits: the reload then agrees with the paged query, and the paging offset stays right. Call `base` for the filters you leave to their definitions. |
 | `RefineQueryBeforeExec(dbContext, singleItemReload, query)` | Inside `CompleteQueryable`, after filters and sort, before paging; also before a single-row `ReloadItemAsync`; and once after each `ForceReload`, on the base query, unfiltered and never run, to read its order. | Add `Include`s, a projection, or drop heavy columns that must stay queryable for a `WHERE` but need not be fetched. |
 | `RefineItemAsync(dbContext, item, phase, ct)` | Per row: `BeforeFiltering` for every row the query returned, `AfterFiltering` for the rows that survived the in-memory filters, `SingleItemReload` on a re-read. | Load what in-memory filters need (`BeforeFiltering`, keep it cheap), or trim what will be held and spilled (`AfterFiltering`, and `SingleItemReload`, whose row is stored as it returns it, but for what the in-memory filters read). |
@@ -401,22 +461,22 @@ grid does not work, because the reference is still null when the grid first rend
 <Grigliaria TGridItem="AccessDTO" Model="_model" Spinner="@Gui.Spinner" ... />
 ```
 
-**The model completes the order paging needs.** Reading by offset needs a total order, or pages can overlap or
-skip rows, so a paged model orders its query by `ItemKeyExpr`: after your own `OrderBy` when the base query has
-one, on its own when it has none, and after the column sort when that is pushed down. Order the base query only
-for the order you want the rows in. The key goes right after your last `OrderBy` or `ThenBy` even when other calls
-follow it, such as `Where`, `AsNoTracking`, `Include` or a `Select` to the same type. Two shapes are left as they are,
-and their order must then be total by itself: a base query ordered before a projection from another type, and, on a grid
-over a base type, a query over a derived type whose order other calls follow. EF drops an order that `Distinct`, `Concat`
-or another set operation follows, so such a base query is ordered by the key alone: to see the rows in your order, order
-after the set operation.
+**The model completes the order paging needs.** Reading by offset needs a total order, or pages can overlap or skip
+rows, so a paged model orders its query by `ItemKeyExpr`: after your own `OrderBy` when the base query has one, on its
+own when it has none, and after the column sort when that is pushed down, in the direction of your first `OrderBy` or of
+the sort's first key, so that an index on that column serves the order, backwards for a descending one. Order the base
+query only for the order you want the rows in. The key goes right after your last `OrderBy` or `ThenBy` even when other
+calls follow it, such as `Where`, `AsNoTracking`, `Include` or a `Select` to the same type. Two shapes are left as they
+are, and their order must then be total by itself: a base query ordered before a projection from another type, and, on a
+grid over a base type, a query over a derived type whose order other calls follow. EF drops an order that `Distinct`,
+`Concat` or another set operation follows, so such a base query is ordered by the key alone: to see the rows in your
+order, order after the set operation.
 
-**Other users' writes move the offset.** The next window starts at the count of rows already read, so rows another user
-inserts or deletes ahead of them shift it: as many rows are shown twice or never, and nothing detects it. A row shown twice
+**Other users' writes move the offset.** Where a model pages by offset, rather than by [keyset](#keyset-paging), the next
+window starts at the count of rows already read, so rows another user inserts or deletes ahead of them shift it: as many rows are shown twice or never, and nothing detects it. A row shown twice
 is in the list twice, and a search by key finds only one of the two. Only the model's own reloads keep the count right;
 `ForceReload` reads again from the start. A page over a table others write while the user pages calls `ForceReload` before
-reading on, or sets `ReadAll`, which reads every row in one query. Keyset paging, on the [roadmap](../ROADMAP.md), would
-remove it.
+reading on, or sets `ReadAll`, which reads every row in one query.
 
 **Prefer `EFProperty` on columns.** A `Property` column is filtered and sorted in memory. On an incrementally-read
 model a filter still tests every row, as it is read: the model queries again until enough rows pass, so a filter that
@@ -441,6 +501,11 @@ at every render.
 reuses the query's plan. A set filter's selection is a collection, which EF 10 on SQL Server sends as one parameter per
 value, and as one JSON parameter once the query would pass SQL Server's 2,100-parameter limit: leave
 `UseParameterizedCollectionMode` at its default, since forcing a mode removes that switch.
+
+**A long read has a plan of its own.** SQL Server keeps one plan for each statement text, made for the first values it gets,
+and the plan of a read of many windows, which scans and sorts the table, is slow for a page. A read of more than five times
+`MinRowsToRead` rows, End, a search that goes far down or the re-read after a reload, carries a comment that sets its text
+apart, `Glazor: long read`.
 
 **`AsNoTracking()` for DTO projections.** Nothing to track, and it avoids the change tracker growing across
 fetches.
@@ -471,7 +536,9 @@ incremental search binary-searches the rows in the database's order with the col
 by default, which follows the current culture and mostly ignores hyphens and apostrophes. SQL Server's Windows collations
 (`Latin1_General_…`) sort the same way. A `varchar` column under a SQL collation, such as `SQL_Latin1_General_CP1_CI_AS`,
 sorts them as ordinary characters, so on names like `O'Brien` the search can land a few rows off. Override
-`GetComparerForColumn` with a comparer that matches the collation.
+`GetComparerForColumn` with a comparer that matches the collation. SQL Server orders a `Guid` its own way too, so
+`SearchOnSortedColumnAsync` on a `Guid` column misses values that are there: give that column a comparer over
+`System.Data.SqlTypes.SqlGuid`. The grid's own type-ahead searches string columns only.
 
 **MessagePack's source generator comes into the host's build.** MessagePack depends on `MessagePackAnalyzer` with all its
 assets, so a project that references `Glazor.EntityFrameworkCore` compiles with its source generator and analyzers; they act
@@ -485,6 +552,40 @@ in the host's project file does:
   </ItemGroup>
 </Target>
 ```
+
+### Keyset paging
+
+By default, `KeysetPaging` being true, each page after the first starts at the last row the query returned, by its values
+in the order the database pages by, in place of `Skip`:
+`WHERE a >= @a AND (a > @a OR (a = @a AND id > @id) OR (a = @a AND id = @id))`. With an index on that order, a page deep
+in a table costs as one near its start, and a search or an in-memory filter that reads on stops paying for the rows
+already read. Rows other users insert or delete ahead of the rows read no longer shift the next page; a row another user
+updates so that it moves past the last row read is still read twice, or never when it moves the other way.
+
+It applies when the database pages by the sort pushed down, then the key, or, with no sort pushed down, by the base
+query's own `OrderBy` and `ThenBy`, then the key, or by the key alone, and only to plain members, `r => r.Name` and not
+`r => r.First + r.Last`, of numbers, strings, dates and times, `Guid` and their nullable forms. A computed key, an enum
+or a `bool` in that order, and a base query whose order a `Select` follows, page by offset, as `KeysetPaging = false`
+does everywhere. It applies on SQL Server and SQLite only, which put nulls first going up, as the comparison takes them;
+on other providers the model pages by offset. The re-read after a reload, a sort or a filter change starts from the
+first row in one query, as by offset.
+
+**The last row read must come back first.** The model reads it again with each page, checks it by its key and drops it.
+When another row comes in its place, and the last one is still in the query, its values do not say where the database has
+it, and the model pages by offset until the next sort, filter change or reload, with a warning in the log once per model.
+These do it:
+
+- a column whose type the EF model gets wrong, so that the parameter is rounded: a `datetime` column mapped as EF's default
+  `datetime2`, a `money` or a `decimal(18,4)` one as its default `decimal(18,2)`. Declare the column's type, with
+  `HasColumnType` or `HasPrecision`;
+- a decimal computed in the base query's projection, such as `Total = x.Price * x.Quantity`;
+- a `RefineQueryBeforeExec` that leaves out or shortens the member the rows are ordered by, or a property whose getter
+  changes the value;
+- an override of `CompleteQueryable` or `RefineQueryBeforeExec` that orders the query again: order the base query instead;
+- another user's change to the last row read that moves it in the order: nothing to fix, the next reload pages by keyset again.
+
+**A `decimal` column on SQLite needs EF Core 11.** EF Core 10 sorts it there in the current culture and compares it in the
+invariant one: under a culture that writes a decimal comma the order is wrong, and pages skip rows or read them twice.
 
 ### Reloading
 
@@ -500,8 +601,8 @@ bool stillThere = await _model.ReloadItemAsync(rowIdx);  // re-read one row; fal
 
 For the user, `ReloadEnabled="true"` on the grid adds a footer button that calls `ForceReload(true)`.
 
-Paging reads by offset, so a reloaded row that no longer belongs among the rows read would make the next window skip or
-repeat one. A single-row reload takes care of it:
+The model counts the rows read, for the pages it reads by offset, so a reloaded row that no longer belongs among them would
+make such a page skip or repeat one. A single-row reload takes care of it:
 
 - **Out of the filter the database applies.** `EFDataGridModel` drops the row as it drops a deleted one, the current row
   going to the next one, read when it was not, and `ReloadItemAsync` returns `false`. `EditableEFDataGridModel` keeps it shown where it was, pinned until the next query: a

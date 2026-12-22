@@ -26,7 +26,8 @@ public static class GridVertResizers
 
     /// <summary>
     /// Rows growing with the grid's height, from <paramref name="minPageSize"/> at <paramref name="referencedMinGridHeight"/> pixels
-    /// to <paramref name="maxPageSize"/> at <paramref name="referencedMaxGridHeight"/>, clamped outside that range.
+    /// to <paramref name="maxPageSize"/> at <paramref name="referencedMaxGridHeight"/>, clamped outside that range. Both are heights
+    /// without the header: the grid's <c>HeaderHeight</c> is taken off the height measured, even when the header is not shown.
     /// </summary>
     /// <param name="heightRefStyles">We expect something like "height: 60vh"</param>
     /// <param name="minPageSize">At least 1, and less than <paramref name="maxPageSize"/>.</param>

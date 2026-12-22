@@ -265,7 +265,7 @@ public class EditInPlaceTests
     }
 
     [Test]
-    public async Task ErrorsTheHostAddsShowOnTheirEditorOrOnTheRowHeadingTest()
+    public async Task ErrorsTheHostAddsShowOnTheirEditorAndOnThePostButtonTest()
     {
         using BunitContext ctx = NewContext();
         var model = NewModel();
@@ -281,7 +281,8 @@ public class EditInPlaceTests
         {
             Assert.That(model.IsEditPending(), Is.True, "the handler did not post");
             Assert.That(cut.FindAll("td.editing")[0].QuerySelectorAll("i.editor-message"), Has.Length.EqualTo(1));
-            Assert.That(cut.Find("i.row-errors").GetAttribute("title"), Is.EqualTo("too heavy"), "no editor shows Weight");
+            Assert.That(cut.Find("button.btnRowPost").ClassList, Does.Contain("invalid"));
+            Assert.That(cut.Find("button.btnRowPost").GetAttribute("title"), Does.Contain("too heavy"), "no editor shows Weight");
         });
 
         await cut.Find("button.btnRowCancel").ClickAsync(new());
@@ -387,6 +388,25 @@ public class EditInPlaceTests
         {
             Assert.That(model.GetCurrentRow(), Is.EqualTo(3), "a row with errors stays");
             Assert.That(cut.FindAll("td.editing")[0].QuerySelectorAll("i.editor-message"), Has.Length.EqualTo(1));
+        });
+    }
+
+    // An enabled click action on a cell stops the click there, and Blazor, which listens on the document, never sees the button's
+    [TestCase(EditMode.OnClick)]
+    [TestCase(EditMode.OnMove)]
+    public async Task TheEditedRowsHeadingLeavesTheClicksToItsButtonsTest(EditMode mode)
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        var cut = Render(ctx, model, Save(model), mode);
+        await cut.InvokeAsync(() => cut.Instance.RowClickedAsync(1, null));
+        Assert.That(model.IsEditPending(), Is.True);
+        var enabled = cut.FindComponents<DefaultRowHeading<Item>>().ToDictionary(h => h.Instance.Param.RowIdx,
+            h => h.FindComponents<MouseAction>().Single(m => m.Instance.Type == MouseAction.MouseType.Click).Instance.Enabled);
+        Assert.Multiple(() =>
+        {
+            Assert.That(enabled[1], Is.False, "Cancel and Post get their clicks");
+            Assert.That(enabled[2], Is.True, "a click on another heading posts and moves the edit there");
         });
     }
 
@@ -600,6 +620,136 @@ public class EditInPlaceTests
             Assert.That(calls, Is.EqualTo(1));
             Assert.That(_store.Count(i => i.Id == 99), Is.EqualTo(1));
             Assert.That(model.IsInsertPending(), Is.False);
+        });
+    }
+
+    /// <summary>Enter on the row heading's Cancel, reached with Shift+Tab, cancels: the button takes it before the grid's Enter posts the row.</summary>
+    [Test]
+    public async Task EnterOnTheRowHeadingsCancelCancelsTest()
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        var cut = Render(ctx, model, Save(model));
+        await PressAsync(cut, "F2");
+        await cut.InvokeAsync(() => cut.FindAll("td.editing input")[0].ChangeAsync(new ChangeEventArgs { Value = "dropped" }));
+        KeyAction enter = cut.FindComponents<DefaultRowHeading<Item>>().Single(h => h.Instance.Param.RowIdx == 1).FindComponent<KeyAction>().Instance;
+        Assert.That((enter.Key, enter.BindAncestorWithTag), Is.EqualTo(("Enter", (string?)null)), "bound to the button itself");
+        await cut.InvokeAsync(() => enter.ProcessAsync(null, "Enter", null));
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsEditPending(), Is.False);
+            Assert.That(_store.Single(i => i.Id == 2).Name, Is.EqualTo("item2"), "nothing saved");
+        });
+    }
+
+    /// <summary>An <c>OnPost</c> that saves and takes the grid off the page: focusing its element, gone by then, would end the circuit.</summary>
+    [Test]
+    public async Task APostThatRemovesTheGridDoesNotFocusItTest()
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        Func<GridPost<Item>, Task> save = Save(model);
+        int focusedBefore = 0;
+        int Focused() => ctx.JSInterop.Invocations.Count(i => i.Identifier.EndsWith("focus"));
+        var cut = Render(ctx, model, async post =>
+        {
+            await save(post);
+            await ctx.DisposeComponentsAsync();
+            focusedBefore = Focused();
+        });
+        await PressAsync(cut, "F2");
+        Grigliaria<Item> grid = cut.Instance;
+        await cut.InvokeAsync(() => grid.PostAsync());
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsEditPending(), Is.False, "posted");
+            Assert.That(Focused(), Is.EqualTo(focusedBefore));
+        });
+    }
+
+    /// <summary>A date and time is edited in the text the browser writes, as in the date filter, so typing a year is not cut short.</summary>
+    [Test]
+    public async Task ADateCellHoldsTheTextOfTheBrowserTest()
+    {
+        using BunitContext ctx = NewContext();
+        _store[1].When = new DateTime(2025, 8, 2, 9, 0, 0);
+        var model = NewModel();
+        RenderFragment columns = b => Column(b, "When", edit: i => i.When);
+        var cut = ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, model).Add(g => g.EditMode, EditMode.Manual).Add(g => g.ChildContent, columns));
+        await cut.InvokeAsync(() => model.SetCurrentRow(1));
+        await PressAsync(cut, "F2");
+        Assert.That(cut.Find("td.editing input").GetAttribute("value"), Is.EqualTo("2025-08-02T09:00"));
+    }
+
+    // Takes the row's EditContext as Blazor's inputs do, and keeps the values it is given
+    private sealed class ValueProbe : ComponentBase
+    {
+        [CascadingParameter] public EditContext Context { get; set; } = null!;
+        [Parameter] public string Value { get; set; } = "";
+        public List<string> Given { get; } = [];
+
+        protected override void OnParametersSet() => Given.Add(Value);
+    }
+
+    /// <summary>
+    /// An editor drawn again after a change is given the new value only: the old one first would be set in its box, and end what
+    /// the user is typing there.
+    /// </summary>
+    [Test]
+    public async Task AnEditorIsNotGivenItsOldValueAgainTest()
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        RenderFragment columns = b =>
+        {
+            b.OpenComponent<GridColumn<Item, string>>(0);
+            b.AddAttribute(1, "Name", "Name");
+            b.AddAttribute(2, "EditProperty", (Expression<Func<Item, string>>)(i => i.Name));
+            b.AddAttribute(3, "EditTemplate", (RenderFragment<DecoratorContext<Item, string>>)(c => t =>
+            {
+                t.OpenComponent<ValueProbe>(0);
+                t.AddAttribute(1, "Value", c.Item.Name);
+                t.CloseComponent();
+            }));
+            b.CloseComponent();
+        };
+        var cut = ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, model).Add(g => g.EditMode, EditMode.Manual).Add(g => g.ChildContent, columns));
+        await cut.InvokeAsync(() => model.SetCurrentRow(1));
+        await PressAsync(cut, "F2");
+        ValueProbe probe = cut.FindComponent<ValueProbe>().Instance;
+        probe.Given.Clear();
+        await cut.InvokeAsync(() =>
+        {
+            model.GetCurrentItem()!.Name = "bolt";
+            probe.Context.NotifyValidationStateChanged();   // as an input's change does: the grid draws the row again
+        });
+        Assert.That(probe.Given, Is.Not.Empty.And.All.EqualTo("bolt"));
+    }
+
+    /// <summary>A move that posts the row edited goes no further when <c>OnPost</c> takes the grid off the page: the host may keep the model.</summary>
+    [TestCase(EditMode.OnClick)]
+    [TestCase(EditMode.OnMove)]
+    public async Task AMoveWhosePostRemovesTheGridEditsNoOtherRowTest(EditMode mode)
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        Func<GridPost<Item>, Task> save = Save(model);
+        var cut = Render(ctx, model, async post =>
+        {
+            await save(post);
+            await ctx.DisposeComponentsAsync();
+        }, mode);
+        Grigliaria<Item> grid = cut.Instance;
+        await cut.InvokeAsync(() => grid.RowClickedAsync(2, null));
+        Assert.That(model.IsEditPending(), Is.True);
+        if (mode == EditMode.OnClick)
+            await cut.InvokeAsync(() => grid.RowClickedAsync(3, null));
+        else
+            await PressAsync(cut, "ArrowDown");
+        Assert.Multiple(() =>
+        {
+            Assert.That(model.IsEditPending(), Is.False);
+            Assert.That(model.GetCurrentRow(), Is.EqualTo(2));
         });
     }
 
