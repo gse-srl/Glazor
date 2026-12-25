@@ -943,3 +943,23 @@ dialog.glazor.combo-popup .glazor.combo-note {
 .glazor.input-choice.buttons.invalid .glazor.choice:not(.selected) {
     border-color: var(--glazor-message-border);
 }
+
+/* High contrast paints the backgrounds with the page's own colour, the masks' of the icons included, but for one in a system
+   colour. Last, after the rules it takes over */
+@media (forced-colors: active) {
+    .glazor.icon,
+    i.glazor.message-icon::before {
+        background-color: CanvasText;
+    }
+    .glazor.icon.accent {
+        background-color: Highlight;
+    }
+    button .glazor.icon,
+    .glazor.zoombar button::before,
+    .glazor.rowedit button::before {
+        background-color: ButtonText;
+    }
+    i.glazor.message-icon {
+        background: none;   /* the cross shows the page through */
+    }
+}

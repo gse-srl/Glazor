@@ -50,7 +50,8 @@ public sealed record TreeState(IReadOnlyList<NodePath> Expanded, [property: Json
     // A null here comes from a malformed store, which the docs say fails as JSON; written first, as the positional property was
     /// <summary>The paths of the nodes expanded, in no order.</summary>
     [JsonPropertyOrder(-1)]
-    public IReadOnlyList<NodePath> Expanded { get; init; } = Expanded ?? throw new JsonException("A tree state needs its expanded nodes, empty for none");
+    public IReadOnlyList<NodePath> Expanded { get; init; } = Expanded?.All(p => p is not null) == true ? Expanded
+        : throw new JsonException("A tree state needs its expanded nodes, empty for none and none of them null");
 
     /// <inheritdoc/>
     public bool Equals(TreeState? other) => other is not null && Equals(Zoom, other.Zoom) && Expanded.ToHashSet().SetEquals(other.Expanded);

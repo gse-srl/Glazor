@@ -50,6 +50,89 @@ public class FilterDialogRenderTests
         Assert.That(def.IncludeNullOrEmpty, Is.False);
     }
 
+    // Its read ends as SQL Server's provider ends one cancelled while the query runs, not as a cancellation
+    private sealed class CancelledQueryDef(TaskCompletionSource read) : DistinctDef<CancelledQueryDef, string>(true)
+    {
+        protected override async ValueTask<IEnumerable<string?>> RetrieveValuesAsync(CancellationToken ct)
+        {
+            await read.Task;
+            throw new InvalidOperationException("Operation cancelled by user.");
+        }
+
+        public override CancelledQueryDef Clone() => new(read);
+
+        public override CancelledQueryDef Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// A dialog closed while its values are read ignores how the read ends; one still open does not.
+    /// </summary>
+    [Test]
+    public async Task ADialogClosedDuringTheReadIgnoresItsFailureTest([Values] bool closed)
+    {
+        using BunitContext ctx = NewContext();
+        using CancellationTokenSource closing = new();
+        TaskCompletionSource read = new();
+        var cut = ctx.Render<DistinctDefRenderer<CancelledQueryDef, string>>(ps => ps.Add(r => r.FilterDef, new CancelledQueryDef(read))
+            .Add(r => r.DialogClosedToken, closing.Token));
+        if (closed)
+            closing.Cancel();
+        Task<Exception> failure = ctx.Renderer.UnhandledException;
+        read.SetResult();
+        await cut.InvokeAsync(() => { });
+        Assert.That(failure.IsCompleted, Is.EqualTo(!closed));
+    }
+
+    // Its read waits for the values, or for the cancel
+    private sealed class SlowDef(TaskCompletionSource<string[]> read) : DistinctDef<SlowDef, string>(true)
+    {
+        public CancellationToken ReadToken { get; private set; }
+
+        protected override async ValueTask<IEnumerable<string?>> RetrieveValuesAsync(CancellationToken ct)
+        {
+            ReadToken = ct;
+            return await read.Task.WaitAsync(ct);
+        }
+
+        public override SlowDef Clone() => this;
+
+        public override SlowDef Read(ref System.Text.Json.Utf8JsonReader reader, Type typeToConvert, System.Text.Json.JsonSerializerOptions options) =>
+            throw new NotSupportedException();
+    }
+
+    /// <summary>
+    /// While the values are read the list says so, and says that it is empty only once none came.
+    /// </summary>
+    [Test]
+    public async Task TheListSaysThatItsValuesAreLoadingTest([Values] bool none)
+    {
+        using BunitContext ctx = NewContext();
+        TaskCompletionSource<string[]> read = new();
+        var cut = ctx.Render<DistinctDefRenderer<SlowDef, string>>(ps => ps.Add(r => r.FilterDef, new SlowDef(read)));
+        Assert.That(cut.Find(".noData").TextContent, Is.EqualTo("Loading"));
+        await cut.InvokeAsync(() => read.SetResult(none ? [] : ["alpha"]));
+        if (none)
+            cut.WaitForAssertion(() => Assert.That(cut.Find(".noData").TextContent, Is.EqualTo("...empty...")));
+        else
+            cut.WaitForAssertion(() => Assert.That(cut.Markup, Does.Contain("alpha").And.Not.Contain("noData")));
+    }
+
+    /// <summary>
+    /// Leaving the page with the dialog open cancels the read of its values, as closing the dialog does.
+    /// </summary>
+    [Test]
+    public async Task LeavingThePageCancelsTheReadTest()
+    {
+        using BunitContext ctx = NewContext();
+        SlowDef def = new(new());
+        var cut = ctx.Render<FilterDefDlg>();
+        await cut.InvokeAsync(() => cut.Instance.ShowModalAsync("Name", def, null, null));
+        Assert.That(def.ReadToken.IsCancellationRequested, Is.False);
+        await ctx.DisposeComponentsAsync();
+        Assert.That(def.ReadToken.IsCancellationRequested, Is.True);
+    }
+
     private enum Light { Red, Amber, Green }
 
     /// <summary>

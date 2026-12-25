@@ -231,10 +231,12 @@ team rather than a law, but the direction is worth knowing.
 | `TreeGridModel<T>` | a flat list of `ITreeNode` rows | in memory | hierarchical rows — `references/trees.md` |
 | `FolderModel<T>` | your rows, with a children function | in memory, each level among siblings | a tree the user sorts and filters — `references/trees.md` |
 | `EFDataGridModel<TDbContext, T>` | the database | **translated to SQL** | the table is too large to load, or filtering must hit an index |
+| `PagedDataGridModel<T>` | a source of your own: Dapper, a web service | by the source, as your two functions do it | as above, without EF Core — `references/models.md` |
+| `PagedFolderModel<T>` | a source of your own, read a folder at a time | in memory, each level among siblings | a large or slow tree without EF Core — `references/trees.md` |
 
 Every model needs to know how to identify a row, so it can keep the current row selected across a reload,
-re-sort or filter change: `ItemKeyFn = x => x.Id` in memory, `ItemKeyExpr = x => x.Id` for EF (an expression,
-so it can take part in the query).
+re-sort or filter change: `ItemKeyFn = x => x.Id` in memory, `ItemKeyExpr = x => x.Id` for EF and the
+`Glazor.Paging` models (an expression, so it can take part in the query and its type is known).
 
 ### The common case
 

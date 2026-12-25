@@ -2,6 +2,7 @@
 using Glazor.Misc;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.Logging;
+using System.Globalization;
 
 namespace Glazor.Grds;
 
@@ -68,6 +69,10 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
         if (IsColumnDragActive())
             MoveColumnToShow(drop.ColumnName, drop.InsertIdx);
     }
+
+    // The list of a filter dialog whose values are being read, which its MultiSelGrid wraps
+    private static bool IsLoading(IGridModel<TGridItem> model) =>
+        model is IWrapsHostModel<TGridItem> { HostModel: NotFilterableModel<TGridItem> { Loading: true } };
 
     private bool IsColumnSizingActive() => Layoutable && ColumnResizeEnabled && ShowHeader && !Model.IsCurrentRowFrozen();
 
@@ -291,9 +296,23 @@ public partial class Grigliaria<TGridItem> : ADataGrid<TGridItem>, IGrigliaria<T
     private int FirstStartingWith(int idx, string txt)
     {
         int colIdx = Model.GetColumnIndex(FirstSortedColumn().RequireNotNull());
-        while (idx > 0 && Model.GetValue(Model.GetItem(idx - 1), colIdx) is string prev && prev.StartsWith(txt, StringComparison.CurrentCultureIgnoreCase))
+        int first = idx;
+        // The order puts "É" among the "E"s: a row that differs only by an accent is stepped over, not the end of the block
+        while (idx > 0 && Model.GetValue(Model.GetItem(idx - 1), colIdx) is string prev
+            && CultureInfo.CurrentCulture.CompareInfo.IsPrefix(prev, txt, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace))
+        {
             idx--;
-        return idx;
+            if (prev.StartsWith(txt, StringComparison.CurrentCultureIgnoreCase))
+                first = idx;
+        }
+        // Ascending, those rows come between the insertion point and the first that starts with the text
+        for (int i = first; i < Model.GetCurrentRowCount() && Model.GetValue(Model.GetItem(i), colIdx) is string next
+            && CultureInfo.CurrentCulture.CompareInfo.IsPrefix(next, txt, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace); i++)
+        {
+            if (next.StartsWith(txt, StringComparison.CurrentCultureIgnoreCase))
+                return i;
+        }
+        return first;
     }
 
     private void SearchOnCurrentSortedColumnImpl(string txt)

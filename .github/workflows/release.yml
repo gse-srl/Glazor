@@ -1,6 +1,6 @@
 name: release
 
-# A tag such as v1.1.1 builds, tests and pushes both packages to nuget.org through Trusted Publishing.
+# A tag such as v1.1.1 builds, tests and pushes the three packages to nuget.org through Trusted Publishing.
 on:
   push:
     tags: ['v*']
@@ -33,7 +33,7 @@ jobs:
             echo "::error::Tag $GITHUB_REF_NAME does not match version $version in Directory.Build.props"
             exit 1
           fi
-      # The two SQL Server steps are those of build.yml: without them the tests on SQL Server are skipped
+      # The SQL Server, PostgreSQL and MySQL steps are those of build.yml: without them the tests on the three are skipped
       - name: Start SQL Server
         run: |
           password="Aa1-$(openssl rand -hex 16)"
@@ -42,6 +42,22 @@ jobs:
           docker run -d --name sqlserver -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" \
             mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
           echo "GLAZOR_SQLSERVER=Server=localhost;User Id=sa;Password=$password;TrustServerCertificate=true" >> "$GITHUB_ENV"
+      - name: Start PostgreSQL
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          # 19.0-trixie, pinned as the actions are
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD="$password" \
+            postgres@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
+          echo "GLAZOR_POSTGRES=Host=127.0.0.1;Username=postgres;Password=$password" >> "$GITHUB_ENV"
+      - name: Start MySQL
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          # 9.7.4, pinned as the actions are
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD="$password" \
+            mysql@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+          echo "GLAZOR_MYSQL=Server=127.0.0.1;User ID=root;Password=$password" >> "$GITHUB_ENV"
       - run: dotnet build Glazor.slnx -c Release
       - name: Wait for SQL Server
         run: |
@@ -53,22 +69,51 @@ jobs:
           done
           docker logs sqlserver
           exit 1
+      # Over TCP: the server the image starts first, to set itself up, listens on its socket only
+      - name: Wait for PostgreSQL
+        run: |
+          for _ in $(seq 60); do
+            if docker exec postgres pg_isready -h 127.0.0.1 -U postgres; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs postgres
+          exit 1
+      # Over TCP, as for PostgreSQL
+      - name: Wait for MySQL
+        run: |
+          for _ in $(seq 60); do
+            if docker exec mysql mysqladmin ping -h 127.0.0.1 --silent; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mysql
+          exit 1
       - run: dotnet test Glazor.Tests/Glazor.Tests.csproj -c Release --no-build
       - run: dotnet pack Glazor/Glazor.csproj -c Release --no-build -o artifacts
+      - run: dotnet pack Glazor.Paging/Glazor.Paging.csproj -c Release --no-build -o artifacts
       - run: dotnet pack Glazor.EntityFrameworkCore/Glazor.EntityFrameworkCore.csproj -c Release --no-build -o artifacts
       # The exact version comes from a target on NuGet's private pack items: an SDK that renamed them would drop it silently
-      - name: Check that Glazor.EntityFrameworkCore depends on exactly this Glazor
+      - name: Check that the packages depend on each other at exactly this version
         run: |
           version=$(dotnet msbuild Glazor/Glazor.csproj -getProperty:Version)
-          if ! unzip -p "artifacts/Glazor.EntityFrameworkCore.$version.nupkg" Glazor.EntityFrameworkCore.nuspec | grep -q "id=\"Glazor\" version=\"\[$version\]\""; then
-            echo "::error::Glazor.EntityFrameworkCore does not depend on Glazor [$version]"
-            exit 1
-          fi
+          check() {
+            if ! unzip -p "artifacts/$1.$version.nupkg" "$1.nuspec" | grep -q "id=\"$2\" version=\"\[$version\]\""; then
+              echo "::error::$1 does not depend on $2 [$version]"
+              exit 1
+            fi
+          }
+          check Glazor.Paging Glazor
+          check Glazor.EntityFrameworkCore Glazor
+          check Glazor.EntityFrameworkCore Glazor.Paging
       - name: NuGet login
         uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841   # v1.2.0
         id: login
         with:
           user: ${{ secrets.NUGET_USER }}
-      # Glazor first: Glazor.EntityFrameworkCore depends on it at exactly this version.
+      # Glazor.Paging first: nuget.org may refuse an id that is new to it, and then nothing is published
+      - run: dotnet nuget push artifacts/Glazor.Paging.*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
       - run: dotnet nuget push artifacts/Glazor.[0-9]*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate
       - run: dotnet nuget push artifacts/Glazor.EntityFrameworkCore.*.nupkg --api-key ${{ steps.login.outputs.NUGET_API_KEY }} --source https://api.nuget.org/v3/index.json --skip-duplicate

@@ -494,6 +494,48 @@ public class GridRenderTests
     }
 
     /// <summary>
+    /// The order puts an accented letter among the plain ones: descending, a row that differs by the accent only does not stop the
+    /// type-ahead short of the first row that starts with the text.
+    /// </summary>
+    [Test]
+    [SetCulture("it-IT")]
+    [TestCase("e", "Ezra")]
+    [TestCase("é", "Étude")]
+    [TestCase("el", "Elbe")]
+    public async Task DescendingTheTypeAheadGoesPastAccentsTest(string text, string expected)
+    {
+        using BunitContext ctx = NewContext();
+        DataGridModel<City> model = new([new(1, "Dupont"), new(2, "Éclair"), new(3, "Elbe"), new(4, "Étude"), new(5, "Ezra"), new(6, "Fabre")]) { ItemKeyFn = c => c.Id };
+        model.AddColumn("Name", new Column<City, string>("Name"), c => c.Name);
+        model.SetSortedColumn("Name", false);
+        var cut = ctx.Render<Grigliaria<City>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner()));
+        var typing = cut.FindComponents<KeyAction>().Single(k => k.Instance.Key == KeyAction.AnyChars);
+        await cut.InvokeAsync(() => typing.Instance.ProcessAsync(text, null, null));
+        Assert.That(model.GetCurrentItem()?.Name, Is.EqualTo(expected));
+    }
+
+    /// <summary>Ascending, the rows that differ by the accent only come before the first row that starts with the text, and are stepped over too.</summary>
+    [Test]
+    [SetCulture("it-IT")]
+    [TestCase("e", "Eclair")]
+    [TestCase("é", "Ébène")]
+    [TestCase("éd", "Édith")]
+    [TestCase("o", "Olga")]
+    [TestCase("ez", "Fabre")]
+    public async Task AscendingTheTypeAheadGoesPastAccentsTest(string text, string expected)
+    {
+        using BunitContext ctx = NewContext();
+        string[] names = ["Dupont", "Ébène", "Eclair", "Édith", "Fabre", "Ödön", "Olga"];
+        DataGridModel<City> model = new(names.Select((name, i) => new City(i, name)).ToList()) { ItemKeyFn = c => c.Id };
+        model.AddColumn("Name", new Column<City, string>("Name"), c => c.Name);
+        model.SetSortedColumn("Name", true);
+        var cut = ctx.Render<Grigliaria<City>>(ps => ps.Add(g => g.Model, model).Add(g => g.Spinner, new NoSpinner()));
+        var typing = cut.FindComponents<KeyAction>().Single(k => k.Instance.Key == KeyAction.AnyChars);
+        await cut.InvokeAsync(() => typing.Instance.ProcessAsync(text, null, null));
+        Assert.That(model.GetCurrentItem()?.Name, Is.EqualTo(expected));
+    }
+
+    /// <summary>
     /// Characters typed while the search popup opens reach the grid's type-ahead after the ones that opened it: they follow
     /// them in the search box, and the search runs on the whole text.
     /// </summary>

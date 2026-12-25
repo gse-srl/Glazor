@@ -13,15 +13,23 @@ public class ColumnComparer<T> : Comparer<T>
     private readonly IComparer<object>? _delegated;
     private readonly bool _ascending;
     private readonly int _columnIdx;
+    private readonly bool _nullsBefore;
 
     /// <summary>Compares rows by the value of column <paramref name="columnIdx"/> of <paramref name="model"/>, nulls first when <paramref name="ascending"/>; by <paramref name="delegated"/>, or as <see cref="IComparable"/> without it.</summary>
     public ColumnComparer(IGridModel<T> model, IComparer<object>? delegated, bool ascending, int columnIdx)
+        : this(model, delegated, ascending, columnIdx, false)
+    {
+    }
+
+    // nullsLast: null is the greatest value, not the least, as PostgreSQL orders it
+    internal ColumnComparer(IGridModel<T> model, IComparer<object>? delegated, bool ascending, int columnIdx, bool nullsLast)
     {
         _model = model.RequireNotNull();
         ArgumentOutOfRangeException.ThrowIfNegative(columnIdx);
         _delegated = delegated;
         _ascending = ascending;
         _columnIdx = columnIdx;
+        _nullsBefore = ascending != nullsLast;
     }
 
     /// <inheritdoc/>
@@ -38,9 +46,9 @@ public class ColumnComparer<T> : Comparer<T>
         if (Object.ReferenceEquals(f1, f2))
             return 0;
         if (f1 == null)
-            return _ascending ? -1 : 1;
-        if (f2 == null) 
-            return _ascending ? 1 : -1;
+            return _nullsBefore ? -1 : 1;
+        if (f2 == null)
+            return _nullsBefore ? 1 : -1;
         int res = _delegated == null ? ((IComparable)f1).CompareTo(f2) 
             : _delegated.Compare(f1, f2);
         return _ascending ? res : -Math.Sign(res);   // -int.MinValue is int.MinValue
@@ -49,7 +57,7 @@ public class ColumnComparer<T> : Comparer<T>
 
 /// <summary>
 /// Compares rows by a column in memory: <see cref="GetComparerForColumn"/> and <see cref="GetComparerByType"/> give the comparer a
-/// sortable column uses, <see cref="CheckCanSort"/> refuses a sortable column without one, <see cref="BinarySearch"/> and
+/// sortable column uses, <see cref="CheckCanSort"/> refuses a sortable column without one, the binary search and
 /// <see cref="ContainsSearch"/> run the searches over a list.
 /// </summary>
 public static class PocoColumnComparer
@@ -94,6 +102,17 @@ public static class PocoColumnComparer
                                        bool ascending,
                                        IComparer<object>? comparer)
     {
+        return BinarySearch(list, model, columnIdx, value, ascending, comparer, false);
+    }
+
+    internal static int BinarySearch<T>(IReadOnlyList<T> list,
+                                        IGridModel<T> model,
+                                        int columnIdx,
+                                        object? value,
+                                        bool ascending,
+                                        IComparer<object>? comparer,
+                                        bool nullsLast)
+    {
         int low = 0;
         int high = list.Count - 1;
         while (low <= high)
@@ -105,9 +124,9 @@ public static class PocoColumnComparer
             if (Object.ReferenceEquals(midVal, value))
                 cmp = 0;
             else if (midVal == null)
-                cmp = -1;
+                cmp = nullsLast ? 1 : -1;
             else if (value == null)
-                cmp = 1;
+                cmp = nullsLast ? -1 : 1;
             else if (comparer != null)
                 cmp = comparer.Compare(midVal, value);
             else
@@ -181,6 +200,9 @@ public static class PocoColumnComparer
             return null;   // object stays on the per-value cast; a type that cannot be compared is refused at registration
         return (IComparer<object>)Activator.CreateInstance(typeof(DefaultComparer<>).MakeGenericType(type))!;
     }
+
+    // A host's own comparer is used as it is
+    internal static bool IsDefaultForText(IComparer<object>? comparer) => comparer is DefaultComparer<string>;
 
     // The values arrive boxed, nulls already taken by the caller; Comparer<T>.Default picks IComparable<T> over IComparable
     private sealed class DefaultComparer<T> : IComparer<object>

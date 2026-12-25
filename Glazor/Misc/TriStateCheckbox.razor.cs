@@ -12,7 +12,10 @@ public partial class TriStateCheckbox : ComponentBase, IAsyncDisposable
     [Inject] IJSRuntime JS { get; init; } = null!;
     [Inject] ILogger<TriStateCheckbox> Logger { get; init; } = null!;
 
-    /// <summary>True, false or null for indeterminate; supports <c>@bind-Value</c>.</summary>
+    /// <summary>
+    /// True, false or null for indeterminate; supports <c>@bind-Value</c>. With <see cref="ValueChanged"/> the box shows the host's
+    /// value: a change the host does not take goes back.
+    /// </summary>
     [Parameter]
     public bool? Value { get; set; }
 
@@ -55,6 +58,19 @@ public partial class TriStateCheckbox : ComponentBase, IAsyncDisposable
 
     private IJSObjectReference? module;
     private ElementReference _checkboxRef;
+    private bool _valueGiven;
+    private bool? _hostValue;
+
+    /// <inheritdoc/>
+    public override Task SetParametersAsync(ParameterView parameters)
+    {
+        if (parameters.TryGetValue(nameof(Value), out bool? value))
+        {
+            _valueGiven = true;
+            _hostValue = value;
+        }
+        return base.SetParametersAsync(parameters);
+    }
 
     /// <inheritdoc/>
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -116,5 +132,9 @@ public partial class TriStateCheckbox : ComponentBase, IAsyncDisposable
             return;
         Value = value;
         await ValueChanged.InvokeAsync(value);
+        // The host's, whether it took the change, which its render brings, or not: a value it gives again is no change of a
+        // parameter, and Blazor would not pass it
+        if (_valueGiven && ValueChanged.HasDelegate)
+            Value = _hostValue;
     }
 }

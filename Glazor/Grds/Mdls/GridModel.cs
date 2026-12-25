@@ -47,13 +47,13 @@ public class GridModel<TGridItem> : AMemGridModel<TGridItem>, IOrderedGridModel<
     protected override int ViewIndexToIndex(bool insert, int viewIndex) => viewIndex;
 
     /// <summary>
-    /// Forces filters and sorting to be applied again at next sync.
+    /// Marks the model as changed: the next sync finds the current row again.
     /// </summary>
     /// <returns>true if it was in sync</returns>
     protected bool Invalidate() => Invalidate(default);
 
     /// <summary>
-    /// Forces filters and sorting to be applied again at next sync.
+    /// Marks the model as changed: the next sync finds the current row again.
     /// </summary>
     /// <param name="goTo">The row to make current after the sync; default keeps the current one.</param>
     /// <param name="explicitGoto">True when <paramref name="goTo"/> comes from <c>SetAndGoto</c>, which holds before the first sync too.</param>

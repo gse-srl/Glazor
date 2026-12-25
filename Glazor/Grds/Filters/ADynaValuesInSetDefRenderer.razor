@@ -53,9 +53,19 @@
         {
             _lastFilterDef = FilterDef;
             _lastDialogClosedToken = DialogClosedToken;
-            _model = FilterDef.CreateAllValuesModel_(Texts);
-            _listModel = new(_model);
-            _model.RequireNotNull().GetData().Set(await FilterDef.PopulateAsync(DialogClosedToken));
+            DataGridModel<RT> model = _model = FilterDef.CreateAllValuesModel_(Texts);
+            NotFilterableModel<RT> listModel = _listModel = new(model) { Loading = true };
+            CancellationToken closed = DialogClosedToken;
+            try
+            {
+                IList<RT> values = await FilterDef.PopulateAsync(closed);
+                listModel.Loading = false;
+                model.GetData().Set(values);
+            }
+            catch (Exception) when (closed.IsCancellationRequested)
+            {
+                return;   // the dialog closed: SQL Server's provider can report the query cancelled as a SqlException
+            }
             _selectionModel = FilterDef.CreateSetSelectionModel();
         }
     }

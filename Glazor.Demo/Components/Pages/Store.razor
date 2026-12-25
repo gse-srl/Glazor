@@ -1,0 +1,41 @@
+﻿@page "/store"
+@using Glazor.Grds.Mdls
+@inject StoreTreeSource Source
+@implements IDisposable
+
+<PageTitle>Glazor demo - Tree with Dapper</PageTitle>
+<h1>Treegliaria over a PagedFolderModel, with Dapper</h1>
+<p>The Chinook store by country, customer, invoice and sale, read with SQL and Dapper, without EF Core. One function reads
+    the children of a folder, the first time it opens.</p>
+<p>Try: open a country, sort by Total, which orders each folder on its own, zoom in on a customer, or filter Name: a folder
+    stays while a row read below it matches.</p>
+
+<Treegliaria TGridItem="StoreNode" Model="_model" Spinner="@Gui.Spinner" TreeColumn="Name" ZoomLabel="@(n => n.Name)"
+             Layoutable="true" RowHeight="32" HeaderHeight="40" ReloadEnabled="true"
+             VertResizer="@(GridVertResizers.RowHeight("flex: 1 1 0; min-height: 12rem;", 4, 60))">
+    <ChildContent>
+        <GridColumn EFProperty="@(x => x.Name)" Name="Name" Label="Name" PreferredSize="40" />
+        <GridColumn EFProperty="@(x => x.Kind)" Name="Kind" Label="Kind" PreferredSize="10" />
+        <GridColumn EFProperty="@(x => x.Items)" Name="Items" Label="Items" PreferredSize="8" Alignment="Alignment.Right">
+            <DisplayTemplate>@(context.Item.Kind == "Sale" ? "" : context.Item.Items)</DisplayTemplate>
+        </GridColumn>
+        <GridColumn EFProperty="@(x => x.Total)" Name="Total" Label="Total" PreferredSize="10" Alignment="Alignment.Right">
+            <DisplayTemplate>@context.Item.Total.ToString("N2")</DisplayTemplate>
+        </GridColumn>
+    </ChildContent>
+</Treegliaria>
+
+@code {
+    [CascadingParameter] public GuiHelper Gui { get; set; } = null!;
+
+    private PagedFolderModel<StoreNode> _model = null!;
+
+    protected override void OnInitialized() => _model = new()
+    {
+        ItemKeyExpr = n => n.Key,
+        IsFolderFn = n => n.Kind != "Sale",
+        ReadChildrenFn = Source.ReadChildrenAsync,
+    };
+
+    public void Dispose() => _model.Dispose();
+}

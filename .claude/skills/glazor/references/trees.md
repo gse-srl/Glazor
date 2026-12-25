@@ -216,6 +216,11 @@ _model = new EFFolderModel<AppDbContext, EntryDto>
   members, and its `IsFolderModel()` and `CanSaveTreeState()` follow the model it wraps. A restore reads the folders again at the
   next build, one query each; one gone is skipped, a zoom on one goes to its nearest ancestor.
 
+Without EF Core, `PagedFolderModel<T>` in `Glazor.Paging` is the same tree over a function: `ReadChildrenFn = (request, ct) => …`
+gives the children of `request.Parent`, null for the roots, skipping `RowIndex` and giving `Count`, **fewer only at the end**,
+ordered by `request.Sort` or an order of your own and then the key. `ReadChildFn` is for `ReloadItemAsync` only, `ParentFn` for
+`GoToAsync` only. Prefer `FolderModel` when the children are in memory: its `ChildrenFn` runs in the render, with no spinner.
+
 ## Traps
 
 **`OnSetExpand` is `required`.** A model built without it does not compile (CS9035): set it in the object

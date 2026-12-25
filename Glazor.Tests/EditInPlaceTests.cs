@@ -546,9 +546,88 @@ public class EditInPlaceTests
         RenderFragment computed = b => Column(b, "Twice", edit: i => i.Qty * 2);
         Assert.Throws<ArgumentException>(() => ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, NewModel())
             .Add(g => g.ChildContent, computed)), "EditProperty must be a property with a setter");
+        RenderFragment cast = b => Column(b, "Quantity", edit: i => (long)i.Qty);
+        Assert.Throws<ArgumentException>(() => ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, NewModel())
+            .Add(g => g.ChildContent, cast)), "another value than the property's");
         RenderFragment initOnly = b => Column(b, "Code", edit: i => i.Code);
         Assert.Throws<ArgumentException>(() => ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, NewModel())
             .Add(g => g.ChildContent, initOnly)), "an init property is set once, not edited");
+    }
+
+    /// <summary>
+    /// A FilterDef of the column's own types the column, int? over an int property, Enum over an enum's: the property still gets
+    /// its editor, and the edit is saved in it.
+    /// </summary>
+    [Test]
+    public async Task AColumnWithItsOwnFilterEditsTest([Values] bool efProperty)
+    {
+        using BunitContext ctx = NewContext();
+        var model = NewModel();
+        void Filtered<T>(RenderTreeBuilder b, string name, Expression<Func<Item, T>> property, AFilterDef<T> filter)
+        {
+            b.OpenComponent<GridColumn<Item, T>>(0);
+            b.AddAttribute(1, "Name", name);
+            b.AddAttribute(2, "Label", name);
+            b.AddAttribute(3, efProperty ? "EFProperty" : "EditProperty", property);
+            b.AddAttribute(4, "FilterDef", filter);
+            b.CloseComponent();
+        }
+        RenderFragment columns = b =>
+        {
+            Filtered<int?>(b, "Quantity", i => i.Qty, new NumberDef<int>());
+            Filtered<bool?>(b, "Done", i => i.Done, new BoolDef());
+            Filtered<DateOnly?>(b, "Day", i => i.Day, new DateDef<DateOnly>());
+            Filtered<Enum>(b, "Color", i => i.Color, new EnumDef(typeof(Color), true));
+            Filtered<Enum>(b, "Shade", i => i.Shade!, new EnumDef(typeof(Color), true));
+        };
+        var cut = ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, model).Add(g => g.EditMode, EditMode.Manual)
+            .Add(g => g.ChildContent, columns).Add(g => g.OnPost, Save(model)));
+        await cut.InvokeAsync(() => model.SetCurrentRow(1));
+        await PressAsync(cut, "F2");
+        Assert.That(cut.FindAll("td.editing input, td.editing select").Select(e => e.GetAttribute("aria-label")),
+            Is.EqualTo(new[] { "Quantity", "Done", "Day", "Color", "Shade" }), "each editor is named after its column");
+
+        Task SetAsync(string selector, object value, int at = 0) =>
+            cut.InvokeAsync(() => cut.FindAll("td.editing " + selector)[at].ChangeAsync(new ChangeEventArgs { Value = value }));
+        await SetAsync("input[type=number]", "7");
+        await SetAsync("input[type=checkbox]", true);
+        await SetAsync("input[type=date]", "2026-12-24");
+        await SetAsync("select", "Green");
+        await SetAsync("select", "Green", at: 1);
+        await cut.InvokeAsync(() => cut.Instance.PostAsync());
+        Item saved = _store.Single(i => i.Id == 2);
+        Assert.That((saved.Qty, saved.Done, saved.Day, saved.Color, saved.Shade),
+            Is.EqualTo((7, true, new DateOnly(2026, 12, 24), Color.Green, (Color?)Color.Green)));
+    }
+
+    /// <summary>
+    /// A nullable property cast to its plain type is not edited: its editor could write the null that the column cannot read.
+    /// </summary>
+    [Test]
+    public async Task ANullablePropertyCastToItsPlainTypeIsNotEditedTest()
+    {
+        using BunitContext ctx = NewContext();
+        _store.ForEach(i => i.Shade = Color.Green);
+        var model = NewModel();
+        Expression<Func<Item, Color>> cast = i => (Color)i.Shade!;
+        RenderFragment columns = b =>
+        {
+            Column(b, "Name", edit: i => i.Name);
+            b.OpenComponent<GridColumn<Item, Color>>(1);
+            b.AddAttribute(2, "Name", "Shade");
+            b.AddAttribute(3, "Label", "Shade");
+            b.AddAttribute(4, "EFProperty", cast);
+            b.CloseComponent();
+        };
+        var cut = ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, model).Add(g => g.EditMode, EditMode.Manual)
+            .Add(g => g.ChildContent, columns));
+        await cut.InvokeAsync(() => model.SetCurrentRow(1));
+        await PressAsync(cut, "F2");
+        Assert.That(cut.FindAll("td.editing"), Has.Count.EqualTo(1), "Name; Shade is only read");
+
+        RenderFragment edited = b => Column(b, "Shade", edit: cast);
+        Assert.Throws<ArgumentException>(() => ctx.Render<Grigliaria<Item>>(ps => ps.Add(g => g.Model, NewModel())
+            .Add(g => g.ChildContent, edited)));
     }
 
     /// <summary>

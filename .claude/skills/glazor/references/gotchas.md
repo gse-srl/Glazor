@@ -24,7 +24,7 @@ var all  = view.ToList();                               // throws on a paged mod
 In-memory models are unaffected — and `GetData().AsEnumerable()` is the idiom for walking one.
 
 **Rows are spilled to the OS temp directory by default.** `ReadAll` defaults to `false`, so the backing store
-for every paged EF grid is an `OnDiskChunkedList` — entity rows MessagePack-serialized, unencrypted, under
+for every paged grid is an `OnDiskChunkedList` — rows MessagePack-serialized, unencrypted, under
 `Path.GetTempPath()`. For some deployments that is a data-residency question rather than a performance one.
 `SpillDirectory` on the model chooses where the chunks are written; `CreateItemsListFn` replaces the list altogether. Orphaned
 files outlive a process that stops, normally or not, while a paged model is alive.
@@ -42,7 +42,7 @@ _model ??= new() { /* … */ };
 _model.ForceReload(restoreCurrentRow: false);
 ```
 
-**Without an item key the current row jumps.** `ItemKeyFn` (in memory) or `ItemKeyExpr` (EF) is how the model
+**Without an item key the current row jumps.** `ItemKeyFn` (in memory) or `ItemKeyExpr` (EF and `Glazor.Paging`) is how the model
 re-finds the selected row after a reload, re-sort or filter change.
 
 **Without a `VertResizer` the grid falls back to `PageSize`,** which defaults to 5. It pages rather than

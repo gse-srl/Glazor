@@ -1,6 +1,7 @@
 using Bunit;
 using Glazor.Misc;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Rendering;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace Glazor.Tests;
@@ -12,6 +13,34 @@ namespace Glazor.Tests;
 /// </summary>
 public class TriStateCheckboxTests
 {
+    // A page that holds the value, and takes a change or not, at once or after an await
+    private sealed class Host : ComponentBase
+    {
+        public bool? Value;
+        public Func<bool?, Task<bool>> TakesAsync = _ => Task.FromResult(true);
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            builder.OpenComponent<TriStateCheckbox>(0);
+            builder.AddAttribute(1, "Value", Value);
+            builder.AddAttribute(2, "ValueChanged", EventCallback.Factory.Create<bool?>(this, async value =>
+            {
+                if (await TakesAsync(value))
+                    Value = value;
+            }));
+            builder.CloseComponent();
+        }
+    }
+
+    // What the last render left in the DOM
+    private static (bool Indeterminate, bool Checked) Shown(BunitJSModuleInterop module)
+    {
+        var last = module.Invocations["setState"].Last();
+        return ((bool)last.Arguments[1]!, (bool)last.Arguments[2]!);
+    }
+
+    private static (bool Indeterminate, bool Checked) Of(bool? value) => (value == null, value == true);
+
     [Test]
     public async Task IndeterminateToUncheckedPushesCheckedFalseToTheDomTest()
     {
@@ -19,16 +48,13 @@ public class TriStateCheckboxTests
         ctx.Services.AddLogging();
         var module = ctx.JSInterop.SetupModule("./_content/Glazor/Misc/TriStateCheckbox.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        bool? bound = null;
-        var cut = ctx.Render<TriStateCheckbox>(ps => ps
-            .Add(c => c.Value, bound)
-            .Add(c => c.ValueChanged, v => bound = v));
+        var cut = ctx.Render<Host>();
         var first = module.Invocations["setState"].Last();
         Assert.That(first.Arguments[1], Is.True, "indeterminate at start");
         Assert.That(first.Arguments[2], Is.False, "not checked at start");
 
         await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = true }));   // what the browser does on the click
-        Assert.That(bound, Is.False, "indeterminate toggles to unchecked");
+        Assert.That(cut.Instance.Value, Is.False, "indeterminate toggles to unchecked");
         cut.WaitForAssertion(() =>
         {
             var last = module.Invocations["setState"].Last();
@@ -44,16 +70,51 @@ public class TriStateCheckboxTests
         ctx.Services.AddLogging();
         var module = ctx.JSInterop.SetupModule("./_content/Glazor/Misc/TriStateCheckbox.razor.js");
         module.Mode = JSRuntimeMode.Loose;
-        bool? bound = false;
-        var cut = ctx.Render<TriStateCheckbox>(ps => ps
-            .Add(c => c.Value, bound)
-            .Add(c => c.ValueChanged, v => bound = v));
+        var cut = ctx.Render<Host>();
+        cut.Instance.Value = false;
+        cut.Render();
         await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = true }));
-        Assert.That(bound, Is.True);
+        Assert.That(cut.Instance.Value, Is.True);
         cut.WaitForAssertion(() => Assert.That(module.Invocations["setState"].Last().Arguments[2], Is.True, "checked"));
         await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = false }));
-        Assert.That(bound, Is.Null);
+        Assert.That(cut.Instance.Value, Is.Null);
         cut.WaitForAssertion(() => Assert.That(module.Invocations["setState"].Last().Arguments[1], Is.True, "indeterminate"));
+    }
+
+    /// <summary>
+    /// A change the host does not take goes back, at once or when the host has made up its mind; until then the box shows what the
+    /// user asked for. Blazor does not pass an unchanged value again, so the box puts it back itself.
+    /// </summary>
+    [Test]
+    public async Task AChangeTheHostRefusesGoesBackTest([Values] bool? held, [Values] bool later)
+    {
+        using BunitContext ctx = new();
+        ctx.Services.AddLogging();
+        var module = ctx.JSInterop.SetupModule("./_content/Glazor/Misc/TriStateCheckbox.razor.js");
+        module.Mode = JSRuntimeMode.Loose;
+        var cut = ctx.Render<Host>();
+        cut.Instance.Value = held;
+        cut.Render();
+        bool? next = held switch { false => true, true => null, _ => false };
+        for (int i = 0; i < 2; i++)   // refused twice in a row, then taken
+        {
+            TaskCompletionSource<bool> answer = new();
+            cut.Instance.TakesAsync = _ => answer.Task;
+            if (!later)
+                answer.SetResult(false);
+            Task click = cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs()));
+            if (later)
+            {
+                cut.WaitForAssertion(() => Assert.That(Shown(module), Is.EqualTo(Of(next)), "while the host decides"));
+                answer.SetResult(false);
+            }
+            await click;
+            cut.WaitForAssertion(() => Assert.That(Shown(module), Is.EqualTo(Of(held)), "refused"));
+        }
+        cut.Instance.TakesAsync = _ => Task.FromResult(true);
+        await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs()));
+        cut.WaitForAssertion(() => Assert.That(Shown(module), Is.EqualTo(Of(next)), "taken"));
+        Assert.That(cut.Instance.Value, Is.EqualTo(next));
     }
 
     /// <summary>
@@ -68,9 +129,8 @@ public class TriStateCheckboxTests
         ctx.JSInterop.SetupModule("./_content/Glazor/Misc/TriStateCheckbox.razor.js").Mode = JSRuntimeMode.Loose;
         List<bool?> raised = [];
         var cut = ctx.Render<TriStateCheckbox>(ps => ps
-            .Add(c => c.Value, false)
             .Add(c => c.ToggleFn, v => v != true)
-            .Add(c => c.ValueChanged, v => raised.Add(v)));
+            .Add(c => c.ValueChanged, v => raised.Add(v)));   // with no Value the box keeps its own
         await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = true }));
         await cut.InvokeAsync(() => cut.Find("input").ChangeAsync(new ChangeEventArgs { Value = false }));
         var stuck = ctx.Render<TriStateCheckbox>(ps => ps

@@ -1,0 +1,26 @@
+﻿@page "/sales"
+
+<PageTitle>Glazor demo - Paged grid with Dapper</PageTitle>
+<h1>Grigliaria over a PagedDataGridModel, with Dapper</h1>
+<p>The 2,240 sales of the Chinook store, read a page at a time with SQL and Dapper, without EF Core. The model asks two
+    functions, one for a page and one for a row; the columns declared with <code>EFProperty</code> are sorted and filtered
+    by that SQL.</p>
+<p>Total is computed in memory, so it sorts only the rows read so far. Try: sort by Customer and type a name, filter
+    Country, press End. F2 or a double-click edits the price and the quantity, Ctrl+Del removes the sale. Every run starts
+    from the sample data.</p>
+
+<Grigliaria TGridItem="SaleRow" Model="_model" Spinner="@Gui.Spinner" EditMode="EditMode.Manual" OnPost="SaveAsync" OnRemove="RemoveAsync"
+            Layoutable="true" RowHeight="32" HeaderHeight="40" RowDialogEnabled="true" ReloadEnabled="true"
+            VertResizer="@(GridVertResizers.RowHeight("flex: 1 1 0; min-height: 12rem;", 4, 60))"
+            HorzResizer="@(GridHorzResizers.DispUnitWidth(50, 150, 12))">
+    <GridColumn EFProperty="@(x => x.Id)" Name="Id" Label="Id" Fixed="true" Editable="false" PreferredSize="6" Alignment="Alignment.Right" />
+    <GridColumn EFProperty="@(x => x.Date)" Name="Date" Label="Date" Editable="false" PreferredSize="10" FilterDef="_dateFDef">
+        <DisplayTemplate>@context.Item.Date.ToString("d")</DisplayTemplate>
+    </GridColumn>
+    <GridColumn EFProperty="@(x => x.Customer)" Name="Customer" Label="Customer" Editable="false" PreferredSize="18" />
+    <GridColumn EFProperty="@(x => x.Country)" Name="Country" Label="Country" Editable="false" PreferredSize="14" FilterDef="_countryFDef" />
+    <GridColumn EFProperty="@(x => x.UnitPrice)" Name="UnitPrice" Label="Price" PreferredSize="8" Alignment="Alignment.Right" />
+    <GridColumn EFProperty="@(x => x.Quantity)" Name="Quantity" Label="Quantity" PreferredSize="8" Alignment="Alignment.Right" />
+    <GridColumn Property="@(x => Math.Round(x.UnitPrice * x.Quantity, 2))" Name="Total" Label="Total" PreferredSize="8" Alignment="Alignment.Right" />
+    <GridColumn EFProperty="@(x => x.Track)" Name="Track" Label="Track" Editable="false" PreferredSize="30" />
+</Grigliaria>

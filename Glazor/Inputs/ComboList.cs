@@ -61,6 +61,7 @@ internal sealed class ComboList<TItem, TOption>(Action stateHasChanged, Func<boo
             return;
         Search = "";
         _open = true;
+        Loading = true;   // until the refresh below fills it: an empty list would say that nothing matches
         stateHasChanged();   // the list's content, which the popup draws as it shows
         if (!await Popup.ShowAsync())
         {
@@ -105,6 +106,7 @@ internal sealed class ComboList<TItem, TOption>(Action stateHasChanged, Func<boo
         _searching?.Cancel();
         if (searchAsync == null)
         {
+            Loading = false;
             showInMemory();
             return;
         }

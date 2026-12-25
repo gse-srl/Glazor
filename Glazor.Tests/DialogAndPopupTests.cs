@@ -351,6 +351,26 @@ public class DialogAndPopupTests
     }
 
     /// <summary>
+    /// The popup goes with the clamped content when the host shows it all: once clamped again it does not open by itself, and
+    /// opens on the first hover, also when the mouse was over the ellipsis all along.
+    /// </summary>
+    [Test]
+    public async Task AClamperClampedAgainOpensItsPopupOnAHoverOnlyTest([Values] bool closedBefore)
+    {
+        using BunitContext ctx = NewContext();
+        ctx.JSInterop.Mode = JSRuntimeMode.Loose;
+        var cut = ctx.Render<Clamper>(ps => ps.Add(c => c.LinesToClamp, 2).AddChildContent("a long text"));
+        await cut.InvokeAsync(() => cut.Instance.ProcessOver(true, 0, 0));
+        if (closedBefore)
+            await cut.InvokeAsync(() => cut.FindComponent<Popup>().Instance.CloseAsync());
+        cut.Render(ps => ps.Add(c => c.LinesToClamp, 0));
+        cut.Render(ps => ps.Add(c => c.LinesToClamp, 2));
+        Assert.That(cut.FindComponents<Popup>(), Is.Empty);
+        await cut.InvokeAsync(() => cut.Instance.ProcessOver(true, 0, 0));
+        Assert.That(cut.FindComponent<Popup>().Instance.IsVisible, Is.True);
+    }
+
+    /// <summary>
     /// The Clamper's popup shows its content as it is: under an inherited white-space: pre-wrap, any text the popup adds around
     /// it shows as a blank line.
     /// </summary>

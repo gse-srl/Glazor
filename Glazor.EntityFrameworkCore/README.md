@@ -22,14 +22,18 @@ application's one `Spinner` in its layout.
 dotnet add package Glazor.EntityFrameworkCore
 ```
 
-It pulls in the `Glazor` package at exactly the same version, since it uses its internals, so the two are released and
-upgraded together. It references `Microsoft.EntityFrameworkCore` 10.0.0 or later; the database provider is the host's own
-package. Glazor is used and tested on SQL Server, and its test suite and demo run on SQLite.
+It pulls in the `Glazor` and `Glazor.Paging` packages at exactly the same version, since it uses their internals, so the three
+are released and upgraded together. It references `Microsoft.EntityFrameworkCore.Relational` 10.0.0 or later; the database provider is the host's own
+package. Glazor is used on SQL Server, tested on SQL Server, PostgreSQL, MySQL and SQLite, and its demo runs on
+SQLite.
 
 ## Documentation
 
-The guides are in the Glazor repository: `README.md` for the library as a whole, `docs/getting-started.md` for the wiring,
-and `docs/data-models.md` for these models, their paging, editing and requirements.
+The guides are in the [Glazor repository](https://github.com/gse-srl/Glazor): its
+[README](https://github.com/gse-srl/Glazor/blob/main/README.md) for the library as a whole,
+[Getting started](https://github.com/gse-srl/Glazor/blob/main/docs/getting-started.md) for the wiring, and
+[Data models](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md#efdatagridmodeltdbcontext-tgriditem) for these models,
+their paging, editing and requirements.
 
 ## License
 

@@ -7,10 +7,11 @@ Contents:
 - [Shaping what an EF model reads](#shaping-what-an-ef-model-reads)
 - [Reloading](#reloading)
 - [Selection models](#selection-models)
+- [`PagedDataGridModel<T>`: Dapper or a web service](#pageddatagridmodelt-dapper-or-a-web-service)
 - [Wrappers](#wrappers)
 - [Sync, and why getters can block](#sync-and-why-getters-can-block)
 
-Namespaces: `Glazor.Grds.Mdls` and `Glazor.EntityFrameworkCore`; the latter ships in the package of the same name, which the host must reference for the EF models. Hierarchical models are in `trees.md`.
+Namespaces: `Glazor.Grds.Mdls` and `Glazor.EntityFrameworkCore`; the latter ships in the package of the same name, which the host must reference for the EF models, and `PagedDataGridModel` in `Glazor.Paging`, which the EF package brings. Hierarchical models are in `trees.md`.
 
 ## In-memory: `DataGridModel<T>` and the `AList` surface
 
@@ -189,10 +190,10 @@ docs/grigliaria.md.
 | --- | --- | --- | --- |
 | `DbContextFactory` | `IDbContextFactory<TDbContext>` | — | **Required.** A factory, not a context: the model creates a short-lived context per query |
 | `BaseQueryFn` | `Func<TDbContext, TGridItem?, IQueryable<TGridItem>>` | — | **Required.** Filters and sorting compose onto whatever you return. The second argument is non-null only when refreshing a single entity, which is where you would detach it |
-| `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** An expression, so the key can take part in queries. A plain key must not be null; members of a composite key may be |
-| `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` materializes everything up front |
+| `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** An expression, so the key can take part in queries. A plain key must not be null; members of a composite key may be. EF must translate it, and the `EFProperty` columns: project the rows with an object initializer, not a constructor, so not to a positional record |
+| `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` materializes everything up front, in the order of the base query: end its `OrderBy` with the key, or an edited row may move at a reload on PostgreSQL |
 | `MinRowsToRead` | `int` | `1024` | Rows per fetch, clamped to ≥10. Larger means fewer round trips, more memory. Only meaningful when `ReadAll` is `false` |
-| `KeysetPaging` | `bool` | `true` | Starts each page at the last row read, by its values, in place of `Skip`, on SQL Server and SQLite, for a sort pushed down, the base query's own order or the key alone, on plain members; any other order or provider pages by offset, as `false` does. So do a query an override of `CompleteQueryable` or `RefineQueryBeforeExec` orders again, and rows that do not carry the value the database orders by: a `datetime`, `money` or `decimal(18,4)` column the EF model leaves at its default type, a member `RefineQueryBeforeExec` leaves out. A warning in the log says it. Only meaningful when `ReadAll` is `false` |
+| `KeysetPaging` | `bool` | `true` | Starts each page at the last row read, by its values, in place of `Skip`, on SQL Server, PostgreSQL, MySQL and SQLite, for a sort pushed down, the base query's own order or the key alone, on plain members; any other order or provider pages by offset, as `false` does. So do a query an override of `CompleteQueryable` or `RefineQueryBeforeExec` orders again, and rows that do not carry the value the database orders by: a `datetime`, `money` or `decimal(18,4)` column the EF model leaves at its default type, a member `RefineQueryBeforeExec` leaves out. A warning in the log says it. Only meaningful when `ReadAll` is `false` |
 | `SpillDirectory` | `string?` | `null` (OS temp) | Where the paged model writes the chunks it evicts from memory. Created if missing. Only meaningful when `ReadAll` is `false` |
 | `AlwaysRestoreCurrentPK` | `bool` | `true` | Re-find the current row by key after a reload, querying more rows if it must; a row the database's filters exclude is not looked for, one only an in-memory filter excludes is looked for to the end |
 | `CreateItemsListFn` | `Func<int, ValueTask<ISortableList<TGridItem>>>?` | `null` | Supply the backing list — the way to opt out of on-disk spilling, with a `new SortableList<TGridItem>(size)` |
@@ -344,6 +345,34 @@ keys the snapshot is what you pass, filtered by nothing, so leave the locked row
 The constructor snapshots its candidate set. **Rebuild the model when that set changes** rather than mutating
 the collection you passed in: initialise the field with `Enumerable.Empty<T>()` and replace the whole model once the
 real rows arrive.
+
+## `PagedDataGridModel<T>`: Dapper or a web service
+
+Without EF Core, a paged model, in the `Glazor.Paging` package, takes two functions; `EditablePagedDataGridModel<T>` adds the edit lifecycle. Do not derive from
+`AGridModel<T>` for this. Blazor Server only, with a `Spinner`, as the EF models.
+
+```csharp
+_model = new EditablePagedDataGridModel<Order>
+{
+    ItemKeyExpr = o => o.Id,
+    ReadPageFn = (request, ct) => source.ReadPageAsync(request, ct),
+    ReadRowFn = (request, ct) => source.ReadRowAsync(request, ct),
+};
+```
+
+- Declare the columns the source sorts and filters with `EFProperty`, whatever the source is: `request.Sort` and
+  `request.Filters` name them by `Name`, which is the label when not set: set it. A `Property` column is sorted and
+  filtered in memory, a sort among the rows read so far only.
+- `ReadPageFn` skips `RowIndex` rows and gives `Count`; **fewer means the end of the data**. End every order with the key.
+  A service that caps its pages needs `MaxPageSize`.
+- `ReadRowFn` gives the row with `request.Key` when `request.Filters` admit it, else null; `request.Admits(row)` compares them in
+  memory for a service that reads by key alone.
+- Read a range through `IRangeDef.GetBounds()`, not `To`: a date's end is widened to its minute or day, and `EndExcluded` says
+  so. Read a set through `ISetDef.GetSelectedKeys()`, null for every value.
+- `NullsLast = true` on PostgreSQL and Oracle.
+- The rows read spill to disk as on the EF models: flat DTOs MessagePack can write, in `SpillDirectory`.
+
+data-models.md has the whole source for SQL Server with Dapper: copy its `Where`.
 
 ## Wrappers
 

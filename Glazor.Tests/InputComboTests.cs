@@ -97,6 +97,24 @@ public class InputComboTests
         });
     }
 
+    /// <summary>While the browser opens the list, not filled yet, it shows as loading, not as one with no match; the items take the note's place.</summary>
+    [Test]
+    public async Task AListThatOpensDoesNotSayNoMatchTest([Values] bool searched)
+    {
+        using BunitContext ctx = NewComboContext();
+        var popup = ctx.JSInterop.SetupModule("./_content/Glazor/Misc/Popup.razor.js");
+        var show = popup.SetupVoid("show", _ => true);   // answered below, as over a slow circuit
+        Func<string, CancellationToken, Task<IReadOnlyList<string>>> search = (_, _) => Task.FromResult<IReadOnlyList<string>>(Cities);
+        var cut = ctx.Render<Host>(ps => ps.Add(h => h.SearchAsync, searched ? search : null));
+        Task opening = OpenAsync(cut);
+        cut.WaitForAssertion(() => Assert.That(show.Invocations, Has.Count.EqualTo(1)));
+        Assert.That(cut.Find(".combo-note").TextContent, Is.EqualTo("Loading"));
+        show.SetVoidResult();
+        await opening;
+        Assert.That(cut.FindAll(".combo-note"), Is.Empty);
+        Assert.That(Options(cut), Is.EqualTo(Cities));
+    }
+
     /// <summary>
     /// What a screen reader follows: the box says it opens a dialog, the list it holds is shown anew with new option ids, so
     /// an active option at the same place is still a new active descendant, and the notes are in a live region apart from
@@ -411,6 +429,39 @@ public class InputComboTests
             Assert.That(trip.CityId, Is.EqualTo(1));
             Assert.That(cut.Find(".combo-text").TextContent.Trim(), Is.EqualTo("Ancona"), "the item chosen is known: its own text");
         });
+    }
+
+    /// <summary>
+    /// The host may refuse a choice, or a clear, and give the value back: with a search function too the box shows the text of the
+    /// item chosen before, however many changes in a row are refused.
+    /// </summary>
+    [Test]
+    public async Task ARefusedChangeKeepsTheTextOfTheItemTest([Values] bool clear)
+    {
+        using BunitContext ctx = NewComboContext();
+        Trip trip = new() { CityId = null };
+        var cut = ctx.Render<InputCombo<City, int?>>(ps => ps
+            .Add(c => c.SearchAsync, (text, _) => Task.FromResult<IReadOnlyList<City>>(CityRows))
+            .Add(c => c.ValueOf, c => c.Id)
+            .Add(c => c.TextOf, c => c.Name)
+            .Add(c => c.Clearable, true)
+            .Add(c => c.Value, trip.CityId)
+            .Add(c => c.ValueChanged, _ => { })
+            .Add(c => c.ValueExpression, () => trip.CityId));
+        async Task ChooseAsync(int at)
+        {
+            await OpenAsync(cut);
+            await cut.FindAll("[role=option]")[at].ClickAsync(new MouseEventArgs());
+        }
+        void HostGives(int? id) => cut.Render(ps => ps.Add(c => c.Value, id));
+        await ChooseAsync(0);
+        HostGives(1);
+        for (int i = 0; i < 2; i++)
+        {
+            await (clear ? cut.Find("button.combo-clear").ClickAsync(new MouseEventArgs()) : ChooseAsync(i + 1));
+            HostGives(1);
+            Assert.That(cut.Find(".combo-text").TextContent.Trim(), Is.EqualTo("Ancona"));
+        }
     }
 
     /// <summary>

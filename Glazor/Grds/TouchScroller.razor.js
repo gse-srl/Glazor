@@ -62,7 +62,7 @@ function TouchScroller(scrollable, s, touches) {
         //Arguments that were passed
         self._scrollable = scrollable;
         self._src = scroller;
-        touches = fingers;   // re-registered after every render, so a changed Fingers parameter arrives here
+        touches = fingers;   // registered again when a parameter changes, Fingers included
         //Height and position properties
         self._disabled = !self._src.isEnabled();
 
@@ -74,7 +74,7 @@ function TouchScroller(scrollable, s, touches) {
             self._addEvent(scrollable, "touchmove", self._scrollableTDrag, false);
             self._addEvent(scrollable, "touchend", self._scrollableTStop, false);
         }
-        // Registered again after every render, a scroll step's included: a touch in progress survives it unless now disabled
+        // Registered again when a parameter changes: a touch in progress survives it unless now disabled
         if (self._disabled) {
             self._touchPointY = null;
             self._touchPointX = null;

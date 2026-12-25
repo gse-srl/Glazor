@@ -11,15 +11,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="MessagePack" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Glazor\Glazor.csproj" />
+    <ProjectReference Include="..\Glazor.Paging\Glazor.Paging.csproj" />
   </ItemGroup>
 
-  <!-- Glazor internals are visible to this assembly, so the package depends on exactly its own version of Glazor. -->
+  <!-- The internals of Glazor and Glazor.Paging are visible to this assembly, so the package depends on exactly its own version of both. -->
   <Target Name="ExactGlazorVersion" AfterTargets="_GetProjectReferenceVersions">
     <ItemGroup>
       <_ProjectReferencesWithVersions Update="@(_ProjectReferencesWithVersions)" ProjectVersion="[%(ProjectVersion)]" />

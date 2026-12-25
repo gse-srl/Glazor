@@ -63,6 +63,8 @@ public partial class FilterDefDlg
         _closing = new();
     }
 
+    void IDisposable.Dispose() => _closing.Cancel();   // the page left with the dialog open: stops the editor's load
+
     /// <summary>Applies the definition being edited and closes the dialog, as its OK button does; nothing happens while the editor's <c>Validate</c> refuses it.</summary>
     public async Task SubmitAsync()
     {

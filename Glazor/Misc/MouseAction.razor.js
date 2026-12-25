@@ -146,6 +146,8 @@ function MouseHandler(target, dotNetObjRef, methodName, type, shiftKey, ctrlKey,
     }
 
     var ivPendingClick = null;
+    var ivPendingClickTO = null;
+    var ivSendPending = null;
 
     function getMouseStroke(parent, stroke) {
         var strokes = parent.$glazor$mouseStrokes ? parent.$glazor$mouseStrokes : new Array();
@@ -177,8 +179,12 @@ function MouseHandler(target, dotNetObjRef, methodName, type, shiftKey, ctrlKey,
         if (stroke != null && stroke.isEnabled()) {   // a disabled stroke leaves the event to whoever else listens
             // Do I have to process a click or a double-click, never both ?
             if (stroke.exclusiveClick() && type == "click") {
+                if (ivPendingClick && evt.detail < 2)   // not the second of a double-click: the click held goes first
+                    ivSendPending();
                 if (!ivPendingClick) {
                     ivPendingClick = stroke;
+                    ivSendPending = clicked;
+                    clearTimeout(ivPendingClickTO);   // of a click already sent, or dropped for a double-click
                     function clicked() {
                         if (ivPendingClick) {
                             // looked up again: the component may have been cleaned up or disabled while the click was held
@@ -188,7 +194,7 @@ function MouseHandler(target, dotNetObjRef, methodName, type, shiftKey, ctrlKey,
                                 processStroke(stroke, evtTarget, evt.clientX, evt.clientY, wheelDelta);
                         }
                     }
-                    setTimeout(clicked, 500);   // the usual OS double-click interval, which the browser does not expose
+                    ivPendingClickTO = setTimeout(clicked, 500);   // the usual OS double-click interval, which the browser does not expose
                 }
             }
             else {

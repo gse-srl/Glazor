@@ -8,11 +8,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Dapper" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\Glazor\Glazor.csproj" />
+    <ProjectReference Include="..\Glazor.Paging\Glazor.Paging.csproj" />
     <ProjectReference Include="..\Glazor.EntityFrameworkCore\Glazor.EntityFrameworkCore.csproj" />
   </ItemGroup>
 

@@ -35,6 +35,26 @@ jobs:
           docker run -d --name sqlserver -p 1433:1433 -e ACCEPT_EULA=Y -e MSSQL_SA_PASSWORD="$password" \
             mcr.microsoft.com/mssql/server@sha256:aa8b3d8c1fcfbc2613c30c9f47df4cdb83cca7d1af3793809be23d9268dc8aff
           echo "GLAZOR_SQLSERVER=Server=localhost;User Id=sa;Password=$password;TrustServerCertificate=true" >> "$GITHUB_ENV"
+      # Without GLAZOR_POSTGRES the tests on PostgreSQL are skipped too
+      - name: Start PostgreSQL
+        if: runner.os == 'Linux'
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          # 19.0-trixie, pinned as the actions are
+          docker run -d --name postgres -p 5432:5432 -e POSTGRES_PASSWORD="$password" \
+            postgres@sha256:a3b48114862b375a73475637947e96ac529f8833eb805f85e9b3c7257e5f03e8
+          echo "GLAZOR_POSTGRES=Host=127.0.0.1;Username=postgres;Password=$password" >> "$GITHUB_ENV"
+      # Nor without GLAZOR_MYSQL those on MySQL
+      - name: Start MySQL
+        if: runner.os == 'Linux'
+        run: |
+          password="$(openssl rand -hex 16)"
+          echo "::add-mask::$password"
+          # 9.7.4, pinned as the actions are
+          docker run -d --name mysql -p 3306:3306 -e MYSQL_ROOT_PASSWORD="$password" \
+            mysql@sha256:5f4a2cb7e07ec00c119d129fea05b4f6013017ff1967eec9754c33dbb076be96
+          echo "GLAZOR_MYSQL=Server=127.0.0.1;User ID=root;Password=$password" >> "$GITHUB_ENV"
       - run: dotnet build Glazor.slnx -c Release
       - name: Wait for SQL Server
         if: runner.os == 'Linux'
@@ -46,5 +66,29 @@ jobs:
             sleep 2
           done
           docker logs sqlserver
+          exit 1
+      # Over TCP: the server the image starts first, to set itself up, listens on its socket only
+      - name: Wait for PostgreSQL
+        if: runner.os == 'Linux'
+        run: |
+          for _ in $(seq 60); do
+            if docker exec postgres pg_isready -h 127.0.0.1 -U postgres; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs postgres
+          exit 1
+      # Over TCP, as for PostgreSQL
+      - name: Wait for MySQL
+        if: runner.os == 'Linux'
+        run: |
+          for _ in $(seq 60); do
+            if docker exec mysql mysqladmin ping -h 127.0.0.1 --silent; then
+              exit 0
+            fi
+            sleep 1
+          done
+          docker logs mysql
           exit 1
       - run: dotnet test Glazor.Tests/Glazor.Tests.csproj -c Release --no-build

@@ -13,6 +13,13 @@ in-memory models do not need it:
 dotnet add package Glazor.EntityFrameworkCore
 ```
 
+The [paged model over a source of your own](data-models.md#pageddatagridmodelt), Dapper or a web service, is in `Glazor.Paging`,
+which the package above brings too:
+
+```bash
+dotnet add package Glazor.Paging
+```
+
 The repository's `Glazor.Demo` project is a Blazor Web App set up as the steps below describe, with the grids and the
 main components on its pages and a dark theme switch: `dotnet run --project Glazor.Demo` and open the address it prints.
 

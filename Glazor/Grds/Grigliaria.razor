@@ -322,7 +322,7 @@
                                 }
                             }}
                             <td valign="middle" colspan="@Math.Max(1, columnsCount - 1 + extraCols)">
-                                <span class="noData">@Texts.Get(TextKeys.Empty)</span>
+                                <span class="noData">@Texts.Get(IsLoading(model) ? TextKeys.Loading : TextKeys.Empty)</span>
                             </td>
                         </tr>
                         for (int i = 1; i < pageSize; i++)

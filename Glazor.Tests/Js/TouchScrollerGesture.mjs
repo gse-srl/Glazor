@@ -1,5 +1,5 @@
-// Drives TouchScroller.razor.js against a fake element: a two-finger swipe of ten steps, each one row high, with the
-// re-registration every render makes arriving after each scroll step. A slow swipe of ten quarter-row steps too. Prints the scroll calls as JSON.
+// Drives TouchScroller.razor.js against a fake element: a two-finger swipe of ten steps, each one row high, with a
+// re-registration, as a parameter's change makes, arriving after each scroll step. A slow swipe of ten quarter-row steps too. Prints the scroll calls as JSON.
 // Usage: node TouchScrollerGesture.mjs <path to TouchScroller.razor.js copied as .mjs>
 import { pathToFileURL } from "node:url";
 const { registerScrollerCallback } = await import(pathToFileURL(process.argv[2]).href);

@@ -210,4 +210,23 @@ public class QueryOrderTests
         await model.ReadAllDataAsync(CancellationToken.None);
         Assert.That(Enumerable.Range(0, model.GetRowCount()).Select(i => model.GetItem(i).Id), Is.Unique.And.Count.EqualTo(15));
     }
+
+    /// <summary>
+    /// A model that reads every row at once keeps the base query's order as it is, so its key may be one the database cannot order
+    /// by, a member of a record built in the projection.
+    /// </summary>
+    [Test]
+    public void ReadAllTakesAKeyTheDatabaseCannotOrderByTest()
+    {
+        using EFDataGridModel<ZooContext, NameRow> model = new()
+        {
+            DbContextFactory = _factory,
+            BaseQueryFn = (dbContext, _) => dbContext.Animals.Select(a => new NameRow(a.Id, a.Name)),
+            ItemKeyExpr = r => r.Id,
+            ReadAll = true,
+        };
+        Assert.That(model.GetDataView(), Has.Count.EqualTo(30));
+    }
+
+    private sealed record NameRow(int Id, string Name);
 }

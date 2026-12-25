@@ -1,4 +1,5 @@
-﻿using Glazor.Grds.Props;
+﻿using Glazor.Grds.Mdls;
+using Glazor.Grds.Props;
 using Glazor.Misc;
 using System.Linq.Expressions;
 using System.Reflection;
@@ -9,8 +10,8 @@ namespace Glazor.EntityFrameworkCore;
 /// <summary>
 /// The key of an <see cref="EFDataGridModel{TDbContext, TGridItem}"/>'s rows: a column, or several as an anonymous type, a
 /// record, a class whose constructor takes its properties, or a tuple (<c>a =&gt; new { a.X, a.Y }</c>, <c>a =&gt; ValueTuple.Create(a.X, a.Y)</c>). Neither EF nor a comparer can order or compare a composite object as a whole, so
-/// ordering, comparison and the key predicate go member by member; a plain key is its own only member. A composite key of a
-/// class that does not compare by value is refused.
+/// ordering, comparison and the key predicate go member by member; a plain key is its own only member. A key that does not
+/// compare by value, an array or a class with no Equals of its own, is refused, and so is a composite one with such a member.
 /// </summary>
 internal sealed class ItemKeyHelper<TGridItem>
 {
@@ -21,11 +22,8 @@ internal sealed class ItemKeyHelper<TGridItem>
 
     internal ItemKeyHelper(Expression<Func<TGridItem, object>> keyExpr)
     {
-        Expression body = Body(keyExpr);
         // the current row is found again by comparing whole keys
-        if (body is NewExpression { Members: null } or MemberInitExpression && !ComparesByValue(body.Type))
-            throw new InvalidOperationException(
-                $"ItemKeyExpr: {body.Type.Name} must compare by value, as a record or a type overriding Equals and GetHashCode does");
+        ItemKeys.CheckComparesByValue(Body(keyExpr).Type);
         _keyExpr = keyExpr;
         _parts = Members(keyExpr)
             .Select(m => Expression.Lambda<Func<TGridItem, object>>(m.Part.Type.IsValueType ? Expression.Convert(m.Part, typeof(object)) : m.Part,
@@ -134,20 +132,7 @@ internal sealed class ItemKeyHelper<TGridItem>
         return null;
     }
 
-    internal int Compare(TGridItem gi1, TGridItem gi2)
-    {
-        foreach (Func<TGridItem, object> part in PartFns)
-        {
-            object v1 = part(gi1), v2 = part(gi2);
-            int res = Object.ReferenceEquals(v1, v2) ? 0     // both null too
-                : v1 is IComparable c1 ? c1.CompareTo(v2)
-                : v2 is IComparable c2 ? -c2.CompareTo(v1)
-                : throw new InvalidOperationException("ItemKeyExpr must be IComparable, member by member for a composite key");
-            if (res != 0)
-                return res;
-        }
-        return 0;
-    }
+    internal int Compare(TGridItem gi1, TGridItem gi2) => ItemKeys.Compare(PartFns, gi1, gi2);
 
     /// <summary>
     /// <c>key(o) == value</c>, as EF can translate it: the key boxes its value (<c>Convert(a.Id, object)</c>) and
@@ -177,9 +162,6 @@ internal sealed class ItemKeyHelper<TGridItem>
 
     private static Expression Body(Expression<Func<TGridItem, object>> key)
         => key.Body is UnaryExpression { NodeType: ExpressionType.Convert } boxed ? boxed.Operand : key.Body;
-
-    private static bool ComparesByValue(Type type)
-        => type.IsValueType || type.GetMethod(nameof(Equals), new[] { typeof(object) })!.DeclaringType != typeof(object);
 
     private static List<(Expression Part, MemberInfo? Member)> Members(Expression<Func<TGridItem, object>> key)
     {

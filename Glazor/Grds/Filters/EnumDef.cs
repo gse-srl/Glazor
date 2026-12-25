@@ -2,6 +2,8 @@
 using Glazor.Misc;
 using Microsoft.Extensions.Logging;
 using System.Collections.Immutable;
+using System.Linq.Expressions;
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -96,6 +98,17 @@ public class EnumDef : ASetDef<EnumDef, Enum>
     {
         return Selected;
     }
+
+    private static readonly MethodInfo typedContainsMethod =
+        typeof(EnumDef).GetMethod(nameof(TypedContains), BindingFlags.NonPublic | BindingFlags.Static).RequireNotNull();
+
+    // As a list of the enum's own type: PostgreSQL's provider refuses a parameter that is a collection of Enum
+    private protected override Expression SelectedContains(IReadOnlySet<Enum> selected, UnaryExpression value) =>
+        (Expression)typedContainsMethod.MakeGenericMethod(Nullable.GetUnderlyingType(EnumType) ?? EnumType).Invoke(null, [selected, value.Operand])!;
+
+    // Nullable: run in memory, a cast of a null column to the plain enum throws
+    private static MethodCallExpression TypedContains<ET>(IReadOnlySet<Enum> selected, Expression column) where ET : struct, Enum =>
+        Expression.Call(ValueExpr<List<ET?>>([.. selected.Cast<ET?>()]), nameof(List<ET?>.Contains), null, Expression.Convert(column, typeof(ET?)));
 
     private static readonly FilterDefRendererType<EnumDefRenderer> rendererType = new();
 

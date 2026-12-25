@@ -105,6 +105,9 @@ The items are radio buttons in both looks, so the arrow keys move the choice and
 For a choice whose "none yet" must differ from every item, bind a nullable value: with a `bool` an unset value is
 `false`, the second item; with a `bool?` it is null, no item.
 
+A bUnit test raises the change of a radio button as a browser does, with text, `Change("on")`: one raised with a `bool` is
+ignored.
+
 ## InputAmount
 
 An amount: Blazor's `InputNumber` over a `decimal?`, written and read as its culture writes a number, with the thousands
@@ -214,8 +217,15 @@ after the first render is found, while one whose items change and whose count do
 `SearchAsync` there is no list to find it in: an item the user chose in this combo is known and shows its own
 text, and a value that comes from the host shows the text `TextOfValue` gives it, the name a model keeps beside an id, or without it the
 value's `ToString`. `OnChosen` gives the host the item, to keep that name up to date or to fill other fields from it, and
-`OnCleared` tells it the user took the choice back, to clear them. Both are raised once the value has changed, and only for
-what the user does: a value the host sets raises neither.
+`OnCleared` tells it the user took the choice back, to clear them. Both are raised once the host has been given the new value,
+whether it takes it or not, and only for what the user does: a value the host sets raises neither. A page that may refuse a
+change looks at its own value first, or it keeps the name of the item refused beside the value it still has:
+
+```razor
+OnChosen="c => { if (_order.CustomerId == c.Id) _order.CustomerName = c.Name; }"
+```
+
+One that refuses later, after asking its server say, puts back what it filled together with the value.
 
 **A search function** is called with the empty text when the list opens, and with the text typed once the user pauses
 for 300 ms, as the grid's search box waits: a key within the pause starts it again, so a word typed is one call, a query
@@ -306,7 +316,7 @@ does not hold at the top, ticked, when their text matches. An item the user tick
 own text; a value that comes from the host has no item to show, so it shows the text `TextOfValue` gives it, the names a
 model keeps beside the ids, or without it the value's `ToString`. `OnChosen` gives the host each item the user ticks, to
 keep those names up to date or to fill other fields from it, and `OnCleared` tells it the user unticked the last one, as
-`InputCombo`'s does for its clear button. Both are raised once the value has changed, and only for what the user does.
+`InputCombo`'s does for its clear button. Both are raised as `InputCombo`'s are, also for a change the host refuses.
 
 The keys are those of [`InputCombo`](#inputcombo), with one difference: in the list `Enter` ticks or unticks the active
 item and the list stays open; `Esc` or `Tab` close it. A value is taken back in the list, not in the box.
@@ -362,10 +372,12 @@ An input is the editor of a column through its `EditTemplate`, bound to the row 
 ```razor
 <GridColumn EFProperty="@(x => x.Album)" Name="Album" Label="Album">
     <EditTemplate>
-        <InputCombo Items="_albums" ValueOf="a => (int?)a.Id" TextOf="a => a.Title" @bind-Value="context.Item.AlbumId" />
+        <InputCombo Items="_albums" ValueOf="a => (int?)a.Id" TextOf="a => a.Title" aria-label="Album" @bind-Value="context.Item.AlbumId" />
     </EditTemplate>
 </GridColumn>
 ```
+
+Give it an `aria-label`, as here: a screen reader does not name it after the column, as it does the grid's own editors.
 
 Enter on the box opens its list and Enter in the list takes an item; the row is posted by Enter anywhere else in it, and
 Esc with the list closed cancels the row.

@@ -202,6 +202,29 @@ public class InputAmountTests
     }
 
     /// <summary>
+    /// Under a culture whose groups have several sizes, en-IN's 3 then 2, a separator out of its place is refused too, and an
+    /// amount grouped by thousands is read beside one grouped as the culture does.
+    /// </summary>
+    [TestCase("1,5", null)]
+    [TestCase("12,50", null)]
+    [TestCase("1,2,345", null)]
+    [TestCase("2,345.5", "2345.5")]
+    [TestCase("1,23,456.50", "123456.5")]
+    [TestCase("-12,34,567", "-1234567")]
+    [TestCase("1,234,567", "1234567")]
+    public void ASeparatorOutOfItsPlaceIsRefusedWhereTheGroupsDifferInSizeTest(string typed, string? expected)
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<Host>(ps => ps.Add(h => h.Culture, CultureInfo.GetCultureInfo("en-IN")));
+        cut.Find("input").Change(typed);
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.Changes, expected == null ? Is.Empty : Is.EqualTo(new decimal?[] { decimal.Parse(expected, CultureInfo.InvariantCulture) }));
+            Assert.That(Messages(cut), Has.Length.EqualTo(expected == null ? 1 : 0));
+        });
+    }
+
+    /// <summary>
     /// A value the host sets while the field holds a text that could not be read replaces that text, and is taken as it is: one
     /// with more decimals than the field shows is not rounded back into the host.
     /// </summary>

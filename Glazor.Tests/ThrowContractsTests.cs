@@ -318,13 +318,13 @@ public class ThrowContractsTests
         });
     }
 
-    private sealed class Tag(string text) { public string Text => text; }
+    private sealed record Tag(string Text);   // compares by value, but has no order
     private sealed class PlainKey { public int Id; }
     private sealed record Row(int Id, Tag Tag, string Code);
 
     /// <summary>
-    /// The key of a paged model is compared member by member, so each member must be comparable; a composite key of a class
-    /// that does not compare by value cannot find the current row again, and is refused when the model is built.
+    /// The key of a paged model is compared member by member, so each member must be comparable; a key that does not compare
+    /// by value, an array or a class with no Equals of its own, cannot find the current row again, and is refused on first use.
     /// </summary>
     [Test]
     public void ItemKeyMembersMustCompareTest()
@@ -339,7 +339,51 @@ public class ThrowContractsTests
             Assert.That(ex!.Message, Does.Contain("IComparable"));
             Assert.That(Assert.Throws<InvalidOperationException>(() => new ItemKeyHelper<Row>(r => new PlainKey { Id = r.Id }))!.Message,
                 Does.Contain("compare by value"));
+            Assert.That(Assert.Throws<InvalidOperationException>(() => new ItemKeyHelper<Row>(r => System.Text.Encoding.UTF8.GetBytes(r.Code)))!.Message,
+                Does.Contain("compare by value"), "an array");
             Assert.DoesNotThrow(() => new ItemKeyHelper<Row>(r => r.Code), "a plain key is its own only member");
+        });
+    }
+
+    public sealed record ArrayKey(int Id, byte[] Code);
+    public sealed record NestedKey(int Id, ArrayKey Key);
+    public readonly record struct ArrayStructKey(int Id, byte[] Code);
+    public struct PlainStructKey { public int Id; public byte[] Code; }
+    public sealed record LinkedKey(int Id, LinkedKey? Next);
+
+    public sealed record OwnEqualsKey(int Id, byte[] Code)
+    {
+        public bool Equals(OwnEqualsKey? other) => other != null && Id == other.Id && Code.AsSpan().SequenceEqual(other.Code);
+        public override int GetHashCode() => Id;
+    }
+
+    /// <summary>
+    /// A composite key compares its members, so one that does not compare by value makes the whole key never equal: refused, whatever
+    /// holds it, but for a type whose own Equals takes care of it.
+    /// </summary>
+    [Test]
+    public void ACompositeKeyWithAMemberThatDoesNotCompareIsRefusedTest()
+    {
+        static byte[] Code(Row r) => System.Text.Encoding.UTF8.GetBytes(r.Code);
+        static object Check(System.Linq.Expressions.Expression<Func<Row, object>> key) => ItemKeys.GetterOf(key);
+        Row row = new(1, new Tag("t"), "a");
+        Assert.Multiple(() =>
+        {
+            foreach (object refused in new object[]
+            {
+                new { row.Id, Code = Code(row) }, ValueTuple.Create(row.Id, Code(row)), Tuple.Create(row.Id, Code(row)), new { row.Id, Plain = new PlainKey() },
+                new ArrayKey(1, Code(row)), new NestedKey(1, new(1, Code(row))), new ArrayStructKey(1, Code(row)), new PlainStructKey { Id = 1, Code = Code(row) },
+                new { row.Id, Inner = new { Code = Code(row) } },
+            })
+                Assert.That(() => ItemKeys.CheckComparesByValue(refused.GetType()), Throws.InvalidOperationException.With.Message.Contains("compare by value"), $"{refused.GetType()}");
+            foreach (object taken in new object[]
+            {
+                new { row.Id, row.Code, row.Tag }, ValueTuple.Create(row.Id, row.Code), new OwnEqualsKey(1, Code(row)), new LinkedKey(1, null), new { Day = DayOfWeek.Monday, At = (DateTime?)null },
+                new { row.Id, Any = (object)1, Order = (IComparable)1 }, 1, "a", Guid.Empty, 1.5m, DateOnly.MinValue, DateTimeOffset.MinValue, new Uri("http://localhost"),
+            })
+                Assert.That(() => ItemKeys.CheckComparesByValue(taken.GetType()), Throws.Nothing, $"{taken.GetType()}");
+            Assert.That(() => new ItemKeyHelper<Row>(r => new { r.Id, Code = System.Text.Encoding.UTF8.GetBytes(r.Code) }), Throws.InvalidOperationException, "the EF models");
+            Assert.That(() => Check(r => new { r.Id, Code = System.Text.Encoding.UTF8.GetBytes(r.Code) }), Throws.InvalidOperationException, "the paged ones");
         });
     }
 

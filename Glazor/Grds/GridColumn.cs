@@ -217,8 +217,14 @@ public partial class GridColumn<TGridItem, VT> : ComponentBase, IDisposable
 
     // x => x.Member on a property with a public setter, not an init one, else null
     private static PropertyInfo? WritableProperty(Expression<Func<TGridItem, VT>>? expr) =>
-        expr?.Body is MemberExpression { Member: PropertyInfo { SetMethod: { IsPublic: true } set } p } m && m.Expression == expr.Parameters[0]
+        PropertyRead(expr?.Body) is MemberExpression { Member: PropertyInfo { SetMethod: { IsPublic: true } set } p } m && m.Expression == expr!.Parameters[0]
             && !set.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) ? p : null;
+
+    // A FilterDef makes an int property's column int?, an enum's Enum: the compiler casts the value to the column's type.
+    // Not int? cast to int, whose editor could write a null the column cannot read
+    private static Expression? PropertyRead(Expression? body) =>
+        default(VT) is null && body is UnaryExpression { NodeType: ExpressionType.Convert } cast
+            && typeof(VT).IsAssignableFrom(Nullable.GetUnderlyingType(cast.Operand.Type) ?? cast.Operand.Type) ? cast.Operand : body;
 
     /// <summary>The column the model registers, built from the parameters.</summary>
     protected virtual Column<TGridItem, VT> NewColumn()

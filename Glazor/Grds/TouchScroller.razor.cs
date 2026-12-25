@@ -44,7 +44,11 @@ public partial class TouchScroller : ComponentBase, IAsyncDisposable
     private IJSObjectReference? module;
     // https://learn.microsoft.com/en-us/aspnet/core/blazor/javascript-interoperability/call-dotnet-from-javascript?view=aspnetcore-10.0
     private DotNetObjectReference<TouchScroller>? dotNetObjRef;
+    private bool _importStarted;
     private ElementReference _lastScrollableRef;
+    private int _lastPageSize;
+    private FingerCount _lastFingers;
+    private bool _lastEnabled;
 
     /// <inheritdoc/>
     protected override void OnInitialized()
@@ -55,8 +59,9 @@ public partial class TouchScroller : ComponentBase, IAsyncDisposable
     /// <inheritdoc/>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
-        if (firstRender && module == null)
+        if (Enabled && !_importStarted)   // never turned on, it loads no script
         {
+            _importStarted = true;
             // https://learn.microsoft.com/en-us/aspnet/core/blazor/components/class-libraries?view=aspnetcore-10.0&tabs=visual-studio
             IJSObjectReference imported = await JS.InvokeAsync<IJSObjectReference>("import",
                 "./_content/Glazor/Grds/TouchScroller.razor.js");
@@ -67,12 +72,15 @@ public partial class TouchScroller : ComponentBase, IAsyncDisposable
             }
             module = imported;
         }
-        // It's not enough on firstRender and sometimes firstRender and !firstRender are executed "together"
-        if (module != null && !string.IsNullOrEmpty(ScrollableRef.Id))
+        if (module != null && !string.IsNullOrEmpty(ScrollableRef.Id) &&
+                (ScrollableRef.Id != _lastScrollableRef.Id || PageSize != _lastPageSize || Fingers != _lastFingers || Enabled != _lastEnabled))
         {
-            // must be execute every time to update the scroller
+            // set before the first await: a render that arrives while this one waits finds it registered
             ElementReference previous = _lastScrollableRef;
             _lastScrollableRef = ScrollableRef;
+            _lastPageSize = PageSize;
+            _lastFingers = Fingers;
+            _lastEnabled = Enabled;
             try {
                 if (!string.IsNullOrEmpty(previous.Id) && previous.Id != ScrollableRef.Id)
                     await module.InvokeVoidAsync("cleanup", previous);   // or a drag on it keeps scrolling the grid

@@ -33,7 +33,7 @@ Reference for the parts of Glazor outside `Grigliaria`. For the grid itself see
 | Namespace | Contents |
 | --- | --- |
 | `Glazor.Grds` | Grid components — `Grigliaria`, `Treegliaria`, `MultiSelGrid`, `GridColumn`, resizers, layout, `Scroller`, `TouchScroller`, `ColumnDrag` and `ColumnSizer` |
-| `Glazor.Grds.Mdls` | Models, selection models, list types |
+| `Glazor.Grds.Mdls` | Models, selection models, list types; `PagedDataGridModel` and `PagedFolderModel` are in the `Glazor.Paging` package |
 | `Glazor.EntityFrameworkCore` | `EFDataGridModel` and friends, in the package of the same name |
 | `Glazor.Grds.Filters` | Filter definitions and the filter dialog |
 | `Glazor.Grds.Decs` | Cell/header decorators and template contexts |
@@ -365,7 +365,7 @@ A checkbox with a real indeterminate state, since `null` is a meaningful value f
 
 | Parameter | Type | Default | Description |
 | --- | --- | --- | --- |
-| `Value` | `bool?` | `null` | `true` / `false` / `null` (indeterminate). Supports `@bind-Value`. `ValueChanged` is raised only when the user toggles the box, not when the parent writes `Value`, like Blazor's own inputs. |
+| `Value` | `bool?` | `null` | `true` / `false` / `null` (indeterminate). Supports `@bind-Value`. `ValueChanged` is raised only when the user toggles the box, not when the parent writes `Value`, like Blazor's own inputs. The box shows the value the page holds: a change its handler does not take goes back. |
 | `ToggleFn` | `Func<bool?, bool?>` | `false → true → null → false` | Override the click cycle. |
 | `Disabled` | `bool` | `false` | Also suppresses `ValueChanged`, so a two-way binding won't write back while disabled. |
 | `Class`, `Title` | `string?` | `null` | Passed to the `<input>`. |
@@ -491,7 +491,7 @@ This is how the [resizers](grigliaria.md#resizers) learn the grid's available sp
 element. Both are wired internally by `Grigliaria`; `TouchScrollerEnabled="true"` on the grid is the normal way
 to reach the latter. Only the moves of a gesture are cancelled, never its start, so a tap still clicks: with
 `Fingers="One"` the rows keep their touch selection. `Enabled`, default `true`, turns the scrolling off without unmounting
-it.
+it; never turned on, it loads no script.
 
 ```razor
 <TouchScroller ScrollableRef="@mainDivRef" PageSize="@GetPageSize()"
@@ -648,8 +648,8 @@ Smaller pieces a consuming project may reach for directly.
 | `Anchor` | `Glazor.Misc` | An `<a href="#">` that raises `OnClick` without navigating; `Disabled` and `Title` parameters, and any other attribute (`aria-label`, `aria-expanded`, `data-*`) goes on the `<a>`. Disabled it keeps its link role and name, `aria-disabled`. |
 | `InputTextOnInput` | `Glazor.Misc` | An `InputText` that updates its bound value on every keystroke (`oninput`) instead of on blur; `FocusOnFirstRender` focuses it once. |
 | `EnumModel` | `Glazor.Grds.Mdls` | A `DataGridModel<Enum>` over the members of an enum, for pick lists; its constructor takes an optional `IGlazorTexts` for the column label, the built-in texts without. |
-| `OnDiskChunkedList<T>` | `Glazor.Misc` | The list behind a paged `EFDataGridModel`, in the `Glazor.EntityFrameworkCore` package: rows in chunks, the least recently used chunks spilled to disk as MessagePack files. See [Data models](data-models.md#paging-stores-rows-on-disk). |
-| `ISortableList<T>`, `SortableList<T>` | `Glazor.Grds.Mdls` | The list an EF model holds its rows in, which it sorts in place: `OnDiskChunkedList<T>` when paged, `SortableList<T>`, a `List<T>`, under `ReadAll`. A paged model's `CreateItemsListFn` returns a `SortableList<T>` to keep its rows in memory. |
+| `OnDiskChunkedList<T>` | `Glazor.Misc` | The list behind a paged `EFDataGridModel` or `PagedDataGridModel`, in the `Glazor.Paging` package: rows in chunks, the least recently used chunks spilled to disk as MessagePack files. See [Data models](data-models.md#paging-stores-rows-on-disk). |
+| `ISortableList<T>`, `SortableList<T>` | `Glazor.Grds.Mdls` | The list a paged model holds its rows in, which it sorts in place: `OnDiskChunkedList<T>` when paged, `SortableList<T>`, a `List<T>`, under `ReadAll`. A paged model's `CreateItemsListFn` returns a `SortableList<T>` to keep its rows in memory. |
 | `VersionedList<T>` | `Glazor.Misc` | An `IList<T>` that increments a `Version` on every insert and remove, and on indexer writes too when built with `trackUpdates: true` (or with a comparer), so a consumer can detect modification cheaply. |
 | `Defer` | `Glazor.Misc` | Renders its `ChildContent` in a later pass than its siblings, so a parent sees the columns the child components registered before it builds; the grids use it around their table. |
 | `SpinnerWheel` | `Glazor.Misc` | The animated wheel the `Spinner` shows, a `role="status"` element a host can place on its own. |
@@ -658,7 +658,7 @@ Smaller pieces a consuming project may reach for directly.
 | `AsyncHelper` | `Glazor.Misc` | `RunSync` runs a `Task` to completion from synchronous code, as the paged models do during a render. It blocks the caller: called on the Blazor dispatcher, the task must never wait on that dispatcher (`InvokeAsync`, a component's methods or callbacks), or both wait for ever. |
 | `Utils` | `Glazor.Misc` | `IsNumber` for a value or a type, `IdentityIndexOf`, `ByteArraysEqual`. |
 | `NoValue` | `Glazor.Misc` | An empty struct for a dictionary used as an ordered set. |
-| `MessagePackConf` | `Glazor.Misc` | In the `Glazor.EntityFrameworkCore` package, the serializer options the spilled chunks are written with (`Options`: contractless, a graph-depth guard of `MaxGraphDepth`, and the `XDateTimeFormatter`, `XDateTimeArrayFormatter` and `XDateTimeResolver` that keep a `DateTime`'s `Kind`). |
+| `MessagePackConf` | `Glazor.Misc` | In the `Glazor.Paging` package, the serializer options the spilled chunks are written with (`Options`: contractless, a graph-depth guard of `MaxGraphDepth`, and the `XDateTimeFormatter`, `XDateTimeArrayFormatter` and `XDateTimeResolver` that keep a `DateTime`'s `Kind`). |
 | `DefaultFilterDefConverter` | `Glazor.Grds.Filters` | The JSON converter on `AFilterDef`, forwarding to `FilterDefFactory.Default`. |
 | `PocoColumnComparer`, `ColumnComparer<T>` | `Glazor.Grds.Mdls` | The in-memory comparison of rows by a column: `GetComparerByType` and `GetComparerForColumn` give the comparer the sortable-column rule describes, `CheckCanSort` applies the rule, `BinarySearch` and `ContainsSearch` run the sorted-column searches over a list. |
 | `ColumnEqualityComparer` | `Glazor.Grds` | Equality of two `IColumn`s by what they declare (label, size, clamping, flags), used by the models to tell a re-registered column that changed from one that did not. |
@@ -666,7 +666,12 @@ Smaller pieces a consuming project may reach for directly.
 | `ColumnPlace` | `Glazor.Grds` | The `ToShow` of `HCellTemplateParam`, for a column that is not fixed: `Idx`, its place in `GetColumnsToShow()`, and `FirstNotFixedIdx`, so a header can tell which way it can move. |
 | `IColumnInfo<TGridItem>` | `Glazor.Grds.Mdls` | A column as the model registered it, from `GetColumnInfo`: its `Name`, the `Column`, the `Property` getter, the `PropertyExpression` of an `EFProperty` or `AddEFColumn` column, and `QueryPushDownEnabled`, whether an EF model can filter and sort it in the database. |
 | `AMemGridModel<TGridItem>` | `Glazor.Grds.Mdls` | The base of `GridModel` and `DataGridModel`, the models over a list in memory that `GetData()` returns. |
-| `IEditableDataGridModel<TGridItem>` | `Glazor.Grds.Mdls` | `IEditableGridModel` and `IDataGridModel` together, what `EditableDataGridModel` and `EditableEFDataGridModel` implement: a `Grigliaria` with an `EditMode` edits rows in place on a model that implements `IEditableGridModel`. |
+| `APagedGridModel<TGridItem>` | `Glazor.Grds.Mdls` | In the `Glazor.Paging` package, the base of `EFDataGridModel` and `PagedDataGridModel`: the rows read so far, the current row, and the sorts and filters done in memory. Its constructor is internal: a source of your own goes to a [`PagedDataGridModel`](data-models.md#pageddatagridmodelt). |
+| `AFolderGridModel<TGridItem>` | `Glazor.Grds.Mdls` | In the `Glazor.Paging` package, the base of `EFFolderModel` and `PagedFolderModel`: the levels read so far, what is expanded and zoomed on, the sort among siblings and the filters. Its constructor is internal: a tree of your own goes to a [`PagedFolderModel`](data-models.md#pagedfoldermodelt). |
+| `ChildrenRequest<TGridItem>`, `ChildRequest<TGridItem>` | `Glazor.Grds.Mdls` | In the `Glazor.Paging` package, what a `PagedFolderModel` asks of its functions: the children of a folder, or one of them by its key. |
+| `PageRequest`, `RowRequest<TGridItem>` | `Glazor.Grds.Mdls` | In the `Glazor.Paging` package, what a `PagedDataGridModel` asks of its two functions: a page of rows, or one row by its key. |
+| `IRangeDef`, `RangeBounds`, `ISetDef` | `Glazor.Grds.Filters` | A range or a set filter whatever its values' type, for a source of your own that applies it: `GetBounds()`, which gives a `RangeBounds`, and `GetSelectedKeys()`. A definition of your own implements them by deriving from `ARangeDef` or `ASetDef`, as the interfaces may gain members in a later release. |
+| `IEditableDataGridModel<TGridItem>` | `Glazor.Grds.Mdls` | `IEditableGridModel` and `IDataGridModel` together, what `EditableDataGridModel`, `EditableEFDataGridModel` and `EditablePagedDataGridModel` implement: a `Grigliaria` with an `EditMode` edits rows in place on a model that implements `IEditableGridModel`. |
 | `ISelectionModelWithSelectAll<TGridItem>` | `Glazor.Grds.Mdls` | A selection model with `AllSelected`, `SelectAll` and `DeselectAll`: `MultiSelGrid` enables its select-all box only over one, as the `SetSelectionModelWithSelectAll` models are. |
 | `ADataGrid<TGridItem>.PredefinedFilter` | `Glazor.Grds` | What `GetPredefinedFilterDef(columnName)` returns: the column and the definition its filter starts from, its own `FilterDef` or else the one the grid's `FilterDefFactory` creates. |
 | `BoolDef.BoolValue` | `Glazor.Grds.Filters` | The `Value` of a `BoolDef`: `All`, the default, `False` or `True`, as in `new BoolDef { Value = BoolDef.BoolValue.True }`. |

@@ -52,9 +52,11 @@ taken from the tag that matches your Glazor version. Its code samples are compil
   million-row table costs few pages of memory; rows already read are kept in chunks spilled to disk as
   plaintext MessagePack, in the OS temp directory unless `SpillDirectory` says otherwise. See
   [Data models › Paging stores rows on disk](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md#paging-stores-rows-on-disk).
+- **`PagedDataGridModel<TGridItem>`** — pages over a source of your own, SQL run with Dapper or a web service, through two
+  functions; the source sorts and filters. Rows already read go to disk as those above do. In the `Glazor.Paging` package.
 - **`DataGridModel<TGridItem>`** / **`GridModel<TGridItem>`** — in-memory lists.
-- **`FolderModel<TGridItem>`** / **`EFFolderModel<TDbContext, TGridItem>`** — trees for `Treegliaria`, in memory or read from
-  the database one folder at a time; each level is sorted among siblings, and a filter keeps the parents of a match.
+- **`FolderModel<TGridItem>`** / **`EFFolderModel<TDbContext, TGridItem>`** / **`PagedFolderModel<TGridItem>`** — trees for
+  `Treegliaria`, in memory, or read one folder at a time from the database or a source of your own; each level is sorted among siblings, and a filter keeps the parents of a match.
 - **`Editable*`** variants for insert/edit/cancel flows.
 
 **UI essentials**
@@ -108,19 +110,21 @@ with the zoom bar above.
 
 - .NET 10 or .NET 11
 - A Blazor Server project interactive from the root, with the render mode on `HeadOutlet` and `Routes` in `App.razor`.
-  **`EFDataGridModel` is server-only**: it fetches rows during rendering and blocks the circuit while it waits, and
-  blocking waits are not available on the single-threaded WebAssembly runtime. The in-memory models and the UI
-  components have not been tested on WebAssembly.
+  **The models of `Glazor.EntityFrameworkCore` and `Glazor.Paging` are server-only**, `EFDataGridModel`, `EFFolderModel`,
+  `PagedDataGridModel` and `PagedFolderModel`: they fetch rows during rendering and block the circuit while they wait, and
+  blocking waits are not available on the single-threaded WebAssembly runtime. The in-memory models and the UI components have
+  not been tested on WebAssembly.
 - **Reflection** — persisting a grid's state (`Memento`) uses the reflection-based `System.Text.Json` serializer and runtime
   type loading; it does not work with a source-generated serializer context, trimming or ahead-of-time publishing. Glazor is
   not trimmable.
 - **Entity Framework Core 10 or later**, only for the EF models: `EFDataGridModel`, `EditableEFDataGridModel` and `EFFolderModel` ship in
-  the separate `Glazor.EntityFrameworkCore` package, which references `Microsoft.EntityFrameworkCore` 10.0.0 or later. It is
+  the separate `Glazor.EntityFrameworkCore` package, which references `Microsoft.EntityFrameworkCore.Relational` 10.0.0 or later. It is
   built against EF Core 10.0.0 and tested on a later 10.0 patch; a newer EF Core is accepted and works as long as EF keeps the API the package uses. The
-  database provider is the host's own package; Glazor is used and tested on SQL Server, and its test suite and demo run on
-  SQLite. Another provider may order rows differently, nulls and collations among them, see the [roadmap](https://github.com/gse-srl/Glazor/blob/main/ROADMAP.md). The
+  database provider is the host's own package; Glazor is used on SQL Server, tested on SQL Server, PostgreSQL,
+  MySQL and SQLite, and its demo runs on SQLite. On PostgreSQL and MySQL read [what the host sets](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md#requirements-and-gotchas);
+  another provider may order rows differently, nulls and collations among them. The
   `Glazor` package, with the in-memory models and the UI components, does not depend on EF Core, nor on MessagePack, which
-  only the paged models use. MessagePack brings its source generator into the host's build, which a host can remove, see
+  only the paged models use, and `Glazor.Paging` does not depend on EF Core. MessagePack brings its source generator into the host's build, which a host can remove, see
   [Data models › Requirements and gotchas](https://github.com/gse-srl/Glazor/blob/main/docs/data-models.md#requirements-and-gotchas).
 
 ## Installation
@@ -131,17 +135,24 @@ dotnet add package Glazor
 
 To see the components before adding the package, run the demo in the repository and open the address it prints; it has
 the grids, two paged grids over the Chinook and Sakila sample databases in SQLite, one of them also edited in the grid
-itself, personalized columns, the tree, the tabs, the dialogs and a switch for the dark theme:
+itself, a paged grid and a tree read with Dapper, personalized columns, the tree, the tabs, the dialogs and a switch for
+the dark theme:
 
 ```bash
 dotnet run --project Glazor.Demo
 ```
 
-For grids over an EF Core query add the second package too; it pulls in `Glazor` at exactly the same version, since it
-uses its internals, so the two are released together and a project that references both upgrades both at once:
+For paged grids add a second package: `Glazor.EntityFrameworkCore` over an EF Core query, or `Glazor.Paging` alone over a source
+of your own, Dapper or a web service. Each pulls in those it is built on at exactly the same version, since it uses their
+internals, so they are released together and a project that references several upgrades them at once: with `Glazor` alone upgraded,
+NuGet only warns, NU1608, and a paged grid throws at its first read.
 
 ```bash
 dotnet add package Glazor.EntityFrameworkCore
+```
+
+```bash
+dotnet add package Glazor.Paging
 ```
 
 Then reference the stylesheet in `App.razor`:

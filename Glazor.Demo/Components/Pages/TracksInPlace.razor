@@ -29,12 +29,12 @@
     <GridColumn EFProperty="@(x => x.Album)" Name="Album" Label="Album" PreferredSize="24">
         <EditTemplate>
             @* some 350 albums: a list with a search box rather than a select *@
-            <InputCombo Items="_albums" ValueOf="a => (int?)a.Id" TextOf="a => a.Name" Clearable="true" @bind-Value="context.Item.AlbumId" />
+            <InputCombo Items="_albums" ValueOf="a => (int?)a.Id" TextOf="a => a.Name" Clearable="true" aria-label="Album" @bind-Value="context.Item.AlbumId" />
         </EditTemplate>
     </GridColumn>
     <GridColumn EFProperty="@(x => x.Genre)" Name="Genre" Label="Genre" PreferredSize="12" FilterDef="_genreFDef">
         <EditTemplate>
-            <InputSelect class="glazor editor-input" @bind-Value="context.Item.GenreId">
+            <InputSelect class="glazor editor-input" aria-label="Genre" @bind-Value="context.Item.GenreId">
                 <option value="">(none)</option>
                 @foreach (Choice genre in _genres)
                 {
@@ -45,7 +45,7 @@
     </GridColumn>
     <GridColumn EFProperty="@(x => x.MediaType)" Name="MediaType" Label="Media" PreferredSize="18" FilterDef="_mediaTypeFDef">
         <EditTemplate>
-            <InputSelect class="glazor editor-input" @bind-Value="context.Item.MediaTypeId">
+            <InputSelect class="glazor editor-input" aria-label="Media" @bind-Value="context.Item.MediaTypeId">
                 @foreach (Choice mediaType in _mediaTypes)
                 {
                     <option value="@mediaType.Id">@mediaType.Name</option>

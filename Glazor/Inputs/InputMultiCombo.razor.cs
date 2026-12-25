@@ -77,16 +77,16 @@ public partial class InputMultiCombo<TItem, TValue> : InputBase<IReadOnlyList<TV
     public int MaxItemsShown { get; set; } = 100;
 
     /// <summary>
-    /// Raised with the item when the user ticks one: for a host that keeps more of the items than their values, the names
-    /// beside the keys that <see cref="TextOfValue"/> shows, say. Unticking raises nothing: the value tells it, and
-    /// <see cref="OnCleared"/> when no value is left.
+    /// Raised with the item when the user ticks one, also when the host refuses it: for a host that keeps more of the items than
+    /// their values, the names beside the keys that <see cref="TextOfValue"/> shows, say. Unticking raises nothing: the value
+    /// tells it, and <see cref="OnCleared"/> when no value is left.
     /// </summary>
     [Parameter]
     public EventCallback<TItem> OnChosen { get; set; }
 
     /// <summary>
-    /// Raised when the user unticks the last value chosen, once the value has changed: for a host that clears what it filled
-    /// from the items. A value the host sets raises nothing.
+    /// Raised when the user unticks the last value chosen, once the host has been given the empty list, also when it refuses it:
+    /// for a host that clears what it filled from the items. A value the host sets raises nothing.
     /// </summary>
     [Parameter]
     public EventCallback OnCleared { get; set; }

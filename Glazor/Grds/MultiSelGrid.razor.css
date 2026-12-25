@@ -43,3 +43,11 @@ div.multiSelGrid ::deep button.btnMoveRowUp {
 div.multiSelGrid ::deep button.btnMoveRowDown {
     --icon: var(--glazor-icon-move-down);
 }
+
+/* the masks in high contrast, as the icons in glazor.css */
+@media (forced-colors: active) {
+    div.multiSelGrid ::deep button.btnMoveRowUp::before,
+    div.multiSelGrid ::deep button.btnMoveRowDown::before {
+        background-color: ButtonText;
+    }
+}

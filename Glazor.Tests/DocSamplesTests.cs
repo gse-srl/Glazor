@@ -18,7 +18,7 @@ namespace Glazor.Tests;
 /// </summary>
 public class DocSamplesTests
 {
-    private static readonly string[] GlazorAssemblies = ["Glazor", "Glazor.EntityFrameworkCore"];
+    private static readonly string[] GlazorAssemblies = ["Glazor", "Glazor.Paging", "Glazor.EntityFrameworkCore"];
 
     // A member, an override or an argument that is not there: the drift a renamed or removed API leaves in a sample
     private static readonly HashSet<string> DriftCodes = ["CS0117", "CS1061", "CS0115", "CS1739", "CS1501", "CS7036", "CS0234", "CS0122", "CS0305", "CS0308", "CS0534", "CS0535", "CS0506", "CS0507", "CS0508", "CS0200"];
@@ -45,9 +45,9 @@ public class DocSamplesTests
         global using Glazor.EntityFrameworkCore;
         """;
 
-    private static readonly Lazy<List<MetadataReference>> References = new(() =>
+    internal static readonly Lazy<List<MetadataReference>> References = new(() =>
     {
-        _ = typeof(EFDataGridModel<,>);   // both packages loaded, so their files are in the output
+        _ = typeof(EFDataGridModel<,>);   // the packages loaded, so their files are in the output
         IEnumerable<string> platform = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator);
         IEnumerable<string> output = Directory.GetFiles(AppContext.BaseDirectory, "*.dll");
         return platform.Concat(output)
@@ -73,16 +73,17 @@ public class DocSamplesTests
     public static IEnumerable<string> Documents()
     {
         string root = RepoRoot.Dir;
-        return new[] { Path.Combine(root, "README.md"), Path.Combine(root, "Glazor.EntityFrameworkCore", "README.md") }
+        return new[] { Path.Combine(root, "README.md"), Path.Combine(root, "Glazor.Paging", "README.md"),
+                Path.Combine(root, "Glazor.EntityFrameworkCore", "README.md") }
             .Concat(Directory.GetFiles(Path.Combine(root, "docs"), "*.md"))
             .Concat(Directory.GetFiles(Path.Combine(root, ".claude", "skills", "glazor"), "*.md", SearchOption.AllDirectories))
             .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
             .Order();
     }
 
-    private sealed record Fence(string Language, string Code, int Line);
+    internal sealed record Fence(string Language, string Code, int Line);
 
-    private static List<Fence> Fences(string document)
+    internal static List<Fence> Fences(string document)
     {
         string[] lines = File.ReadAllLines(Path.Combine(RepoRoot.Dir, document));
         List<Fence> fences = [];

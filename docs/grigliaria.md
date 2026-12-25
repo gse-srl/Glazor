@@ -188,7 +188,7 @@ One of these is required — supplying both, or neither, throws at parameter-set
 
 | | Type | Behaviour |
 | --- | --- | --- |
-| `EFProperty` | `Expression<Func<TGridItem, VT>>` | An expression tree. With `EFDataGridModel`, sorting and filtering on this column are **translated to SQL**. |
+| `EFProperty` | `Expression<Func<TGridItem, VT>>` | An expression tree. With `EFDataGridModel`, sorting and filtering on this column are **translated to SQL**. With [`PagedDataGridModel`](data-models.md#pageddatagridmodelt), over Dapper or a web service, they are asked of the source by the column's name. |
 | `Property` | `Func<TGridItem, VT>` | A compiled delegate. Always evaluated **in memory**, never pushed to the database. It must keep reading the same values: a sort or a filter already applied is not redone when it changes, so to show other values use another `Name`. |
 
 Use `EFProperty` for anything mapped to a column. Use `Property` for computed or navigated values — a
@@ -1142,9 +1142,9 @@ The grid is a plain `<table>`, as QuickGrid is, with the attributes assistive te
   and an `aria-label`, the filter, layout and column-scroll icons and a tree's expand control (with `aria-expanded`) by a
   `title`; a disabled one stays a link, `aria-disabled`. The icons are spans drawn by CSS masks, hidden from assistive
   technology under the control that carries the name, but for the editing mark, an image role with a label; the current
-  row's marker is hidden too, the row carrying `aria-current`. The selection boxes, the search box
-  and a bool cell have a label; the filter, layout and row dialogs are named by their title through `aria-labelledby`. The custom
-  scrollbars are hidden, the keys scroll.
+  row's marker is hidden too, the row carrying `aria-current`. The selection boxes, the search box,
+  a bool cell and the default editors of a row edited in place, by their column's `Label`, have a label; the filter, layout
+  and row dialogs are named by their title through `aria-labelledby`. The custom scrollbars are hidden, the keys scroll.
 - The keys bind to a container with `tabindex="0"`: the grid is a Tab stop, so the keyboard reaches it even with no header
   link or footer button, and takes focus on a click or through `FocusAsync()` too; it shows an outline when the focus reached
   it from the keyboard. The footer buttons are in the tab order.

@@ -5,7 +5,8 @@ how filtering and sorting happen, and how much is held in memory. Picking the ri
 decision when adding a grid.
 
 - **Namespaces:** `Glazor.Grds.Mdls`, and `Glazor.EntityFrameworkCore` for the EF Core models, which ship in the package
-  of the same name: the `Glazor` package alone does not depend on EF Core.
+  of the same name: the `Glazor` package alone does not depend on EF Core. `PagedDataGridModel` and `PagedFolderModel` ship in
+  `Glazor.Paging`, without EF Core either.
 
 ## Choosing a model
 
@@ -17,9 +18,12 @@ decision when adding a grid.
 | `EditableDataGridModel<T>` | A list you own | In memory | …plus insert / edit / cancel |
 | `EFDataGridModel<TDbContext, T>` | The database | **Translated to SQL** | Tables too large to load, or filtering that should be indexed |
 | `EditableEFDataGridModel<…>` | The database | Translated to SQL | …plus insert / edit / cancel |
+| `PagedDataGridModel<T>` | A source of your own, SQL with Dapper or a web service | By the source, as your functions do it | Tables too large to load, without EF Core |
+| `EditablePagedDataGridModel<T>` | A source of your own | By the source | …plus insert / edit / cancel |
 | `TreeGridModel<T>` | A hierarchy (`T : ITreeNode`) | In memory | With `Treegliaria` |
 | `FolderModel<T>` | A hierarchy of your own rows | In memory, each level among siblings | With `Treegliaria`, sorted and filtered as a tree |
 | `EFFolderModel<TDbContext, T>` | The database, a tree of folders and leaves | In memory, over the rows read | With `Treegliaria`, children read when a folder opens |
+| `PagedFolderModel<T>` | A source of your own, a tree of folders and leaves | In memory, over the rows read | …the same, with Dapper or a web service |
 
 All of them implement `IGridModel<T>`. The ones `Grigliaria` and `Treegliaria` take implement `IDataGridModel<T>`;
 `GridModel` and `EditableGridModel` implement `IOrderedGridModel<T>` instead, which only `MultiSelGrid` accepts. The interface is what
@@ -36,6 +40,7 @@ re-sort, or a filter change.
 ```csharp
 new DataGridModel<Product> { ItemKeyFn = p => p.Id }                 // in-memory: a delegate
 new EFDataGridModel<AppDb, Product> { ItemKeyExpr = p => p.Id, /* DbContextFactory, BaseQueryFn */ }   // EF: an expression, so it can be queried
+new PagedDataGridModel<Product> { ItemKeyExpr = p => p.Id, /* ReadPageFn, ReadRowFn */ }   // a source of your own: as for EF
 ```
 
 ### Sync
@@ -67,8 +72,9 @@ The list `GetData()` returns is not checked: leave it alone while an edit or ins
 `ContainsSearchAsync(column, text, forward, startFrom)` returns the next row, or the previous one, whose value in the column
 contains the text, ignoring case, and a negative number when there is none. The row it starts from is included, and a value
 that is not a string is matched on its text. No grid calls it: it is for a page's own "Find" box. `DataGridModel`,
-`FolderModel`, `EFDataGridModel` and `EFFolderModel` support it, as `CanDoContainsSearch()` says; a tree is not searched
-inside its collapsed folders. A paged model reads on as far as the search needs, querying the database as it goes.
+`FolderModel`, `EFDataGridModel`, `EFFolderModel`, `PagedDataGridModel` and `PagedFolderModel` support it, as
+`CanDoContainsSearch()` says; a tree is not searched inside its collapsed folders. A paged model reads on as far as the
+search needs, querying the database as it goes.
 
 ```razor
 <input @bind="_find" aria-label="Find" />
@@ -308,7 +314,8 @@ protected override void OnInitialized()
   its places; what they give is kept until `ForceReload`. A folder not asked yet shows an expander; once asked and empty it
   shows none. With `IsFolderFn` false a row is a leaf, whose children are never asked for; without `IsFolderFn` every row
   shown is asked, to know whether it has children. `ChildrenFn` runs during the grid's render, with no spinner: it is for
-  children at hand or quick to get.
+  children at hand or quick to get. For a slow source use [`PagedFolderModel`](#pagedfoldermodelt), which reads them under the
+  spinner.
 - **Filters** keep a row that matches, or one with a match loaded below it, collapsed too. A folder never opened has nothing
   loaded below it, so only its own values count, as on `EFFolderModel`; without `IsFolderFn` its direct children are loaded
   once it is shown, and count too. The expander shows that a folder has children whether or not the filter shows any: a
@@ -370,10 +377,10 @@ protected override void OnParametersSet()
 | --- | --- | --- | --- |
 | `DbContextFactory` | `IDbContextFactory<TDbContext>` | — | **Required.** A factory, not a context: the model creates a short-lived context per query. |
 | `BaseQueryFn` | `Func<TDbContext, TGridItem?, IQueryable<TGridItem>>` | — | **Required.** Builds the base query. Filters and sorting are composed onto whatever you return. |
-| `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** The key, as an expression so it can take part in queries. A composite key is an anonymous type, a record, a class whose constructor takes its properties, or a tuple, `x => new { x.Policy, x.Number }` or `x => ValueTuple.Create(x.Policy, x.Number)` (an expression takes no tuple literal, so not `(x.Policy, x.Number)`): each member comparable, the whole compared by value. A class that does not compare by value is refused with `InvalidOperationException` on first use. A plain key must not be null; members of a composite key may be. |
-| `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` reads every row in one query. Filters and sorting work as with `false`: a change runs the query again. |
+| `ItemKeyExpr` | `Expression<Func<TGridItem, object>>` | — | **Required.** The key, as an expression so it can take part in queries. A composite key is an anonymous type, a record, a class whose constructor takes its properties, or a tuple, `x => new { x.Policy, x.Number }` or `x => ValueTuple.Create(x.Policy, x.Number)` (an expression takes no tuple literal, so not `(x.Policy, x.Number)`): each member comparable, the whole compared by value. An array, or a class that does not compare by value, is refused with `InvalidOperationException` on first use, also as a member of a composite key. A plain key must not be null; members of a composite key may be. EF must be able to translate it, as it must the `EFProperty` columns: project the rows with an object initializer, `p => new Row { Id = p.Id }`. Rows built by a constructor, a positional record for one, throw "could not be translated": at the first read, or, under `ReadAll` or with an `OrderBy` before the projection, once a row is reloaded or an `EFProperty` column is sorted. |
+| `ReadAll` | `bool` | `false` | `false` reads incrementally; `true` reads every row in one query. Filters and sorting work as with `false`: a change runs the query again. With no sort the rows come in the order of your base query: give it an `OrderBy` that ends with the key, or they come as the database stores them, and PostgreSQL may move an edited row at the next reload. |
 | `MinRowsToRead` | `int` | `1024` | Rows per fetch; clamped to a minimum of 10. Larger means fewer round trips and more memory. Only meaningful when `ReadAll` is `false`. |
-| `KeysetPaging` | `bool` | `true` | Reads each page after the last row read, by its values, in place of skipping the rows read, on SQL Server and SQLite where the order allows it: see [Keyset paging](#keyset-paging). `false` pages by offset everywhere. Only meaningful when `ReadAll` is `false`. |
+| `KeysetPaging` | `bool` | `true` | Reads each page after the last row read, by its values, in place of skipping the rows read, on SQL Server, PostgreSQL, MySQL and SQLite where the order allows it: see [Keyset paging](#keyset-paging). `false` pages by offset everywhere. Only meaningful when `ReadAll` is `false`. |
 | `SpillDirectory` | `string?` | `null` (OS temp) | Where evicted row chunks are written when paging. See [Paging stores rows on disk](#paging-stores-rows-on-disk). |
 | `AlwaysRestoreCurrentPK` | `bool` | `true` | Re-find the current row by key after a reload, reading on past the rows read if it must. One query first asks the database whether its filters still admit the row, so a row they exclude is not looked for; a row only a filter applied in memory excludes is looked for to the end of the table. |
 | `CreateItemsListFn` | `Func<int, ValueTask<ISortableList<TGridItem>>>?` | `null` | Supply your own backing list. By default a paged model gets an `OnDiskChunkedList` and a `ReadAll` one a `SortableList`, a plain in-memory list: `size => ValueTask.FromResult<ISortableList<T>>(new SortableList<T>(size))` keeps a paged model's rows in memory too. |
@@ -531,17 +538,60 @@ dispose it when it goes away:
 public void Dispose() => _model?.Dispose();
 ```
 
-**The type-ahead assumes the database sorts text as .NET does.** On a sort pushed down to the database, the grid's
-incremental search binary-searches the rows in the database's order with the column's comparer, `Comparer<string>.Default`
-by default, which follows the current culture and mostly ignores hyphens and apostrophes. SQL Server's Windows collations
-(`Latin1_General_…`) sort the same way. A `varchar` column under a SQL collation, such as `SQL_Latin1_General_CP1_CI_AS`,
-sorts them as ordinary characters, so on names like `O'Brien` the search can land a few rows off. Override
-`GetComparerForColumn` with a comparer that matches the collation. SQL Server orders a `Guid` its own way too, so
+**The type-ahead compares text in memory.** On a sort pushed down to the database, the grid's incremental search
+binary-searches the rows in the database's order with the column's comparer, `Comparer<string>.Default` by default, which
+follows the current culture. SQL Server's Windows collations (`Latin1_General_…`), and its SQL ones on an `nvarchar`, set
+apostrophes, hyphens and dashes aside, where .NET takes them as any other character. The model asks the database whether the sorted
+column does so, with a query of one row after each reload, at the first search or sort in memory that needs it, and then
+compares its text the same way. Typing `da` can stop at `D'Agostino`, which such a collation puts among the names in `Da`. A
+`varchar` column under a SQL collation, such as `SQL_Latin1_General_CP1_CI_AS`, sorts as .NET does. Under a binary collation,
+or another that sorts otherwise, the search can land elsewhere or miss a value: override `GetComparerForColumn` with a comparer
+that matches it, which is used as it is. A value converter that stores the text as a number or an enum can refuse the words
+that query compares, or the text typed: EF then logs an error, and the model compares in memory, reading on as far as the
+search needs. SQL Server orders a `Guid` its own way too, so
 `SearchOnSortedColumnAsync` on a `Guid` column misses values that are there: give that column a comparer over
 `System.Data.SqlTypes.SqlGuid`. The grid's own type-ahead searches string columns only.
 
+**On PostgreSQL**, nulls come last going up and first going down, as the database orders them, in the sorts done in memory
+too, and NaN comes between the numbers and the nulls. Three things are the host's:
+
+- **Text order.** PostgreSQL's ICU collations (`en-x-icu`, `und-x-icu`) sort as .NET does. The `C` collation puts every
+  capital before the small letters, and the system's own, such as `en_US.utf8`, mostly ignores spaces and punctuation: the
+  type-ahead can then land elsewhere or miss a value. Give the text columns the user sorts an ICU collation, with
+  `UseCollation` or for the whole database.
+- **Dates with a time.** Npgsql stores a `DateTime` and a `DateTimeOffset` as `timestamp with time zone` by default, and
+  throws for a value that is not UTC. A date filter's bounds, and a date searched for, need nothing: the model sends them as
+  UTC to such a column. The clock time typed for a `DateTime` is read as UTC, as the column's own values are shown, and a
+  `DateTimeOffset` keeps its instant. Two values set in code go as they are, and Npgsql throws for them: a set of dates not
+  in UTC over such a column, and a UTC bound over a `timestamp without time zone`. Saving is the host's: a date typed in a
+  form has no kind, or the server's offset, and `SaveChanges` throws. Convert the property, or give a `DateTime` that is not
+  UTC the type `timestamp without time zone`:
+
+  ```csharp
+  // the clock time typed is saved as UTC
+  row.Property(r => r.CreatedAt).HasConversion(v => DateTime.SpecifyKind(v, DateTimeKind.Utc), v => v);
+  row.Property(r => r.SentAt).HasConversion(v => v.ToUniversalTime(), v => v);   // a DateTimeOffset
+  ```
+- **Case.** A text filter pushed down minds the case, unless the column's collation ignores it: a nondeterministic one, over
+  which a text filter works from PostgreSQL 18.
+
+**On MySQL**, with the provider `Microting.EntityFrameworkCore.MySql`, a fork of Pomelo's, which has no version for EF Core 10,
+nulls come first going up, and these things are the host's. With Oracle's `MySql.EntityFrameworkCore`, not tested, the model
+pages by offset.
+
+- **Single precision.** A `float` column does not equal the number it is compared with, 0.1 being another one as a `double`.
+  A range or a set filter compares the two as doubles, for which the database seeks no index on the column, and the column
+  pages by offset. MySQL also hands a `float` back with six digits, so a longer value can still fall on the wrong side of a
+  bound equal to it, or out of a set. Store it as a `double` to avoid all this:
+  `row.Property(r => r.Weight).HasColumnType("double")`.
+- **Text.** The default collation, `utf8mb4_0900_ai_ci`, ignores case and accents: a text filter pushed down finds `Però` by
+  `pero`, and a search among names that differ only there may land on another of them. `utf8mb4_0900_as_cs` sorts as .NET
+  does; `utf8mb4_general_ci` and the `_bin` ones do not on punctuation, and the type-ahead can then miss a value.
+- **The log.** The provider writes the text a filter looks for into the statement itself, escaped, in place of a parameter, so
+  EF's command log shows it.
+
 **MessagePack's source generator comes into the host's build.** MessagePack depends on `MessagePackAnalyzer` with all its
-assets, so a project that references `Glazor.EntityFrameworkCore` compiles with its source generator and analyzers; they act
+assets, so a project that references `Glazor.Paging` or `Glazor.EntityFrameworkCore` compiles with its source generator and analyzers; they act
 only on the host's own MessagePack types. An `ExcludeAssets` on a reference of the host's own does not remove them; a target
 in the host's project file does:
 
@@ -566,9 +616,10 @@ It applies when the database pages by the sort pushed down, then the key, or, wi
 query's own `OrderBy` and `ThenBy`, then the key, or by the key alone, and only to plain members, `r => r.Name` and not
 `r => r.First + r.Last`, of numbers, strings, dates and times, `Guid` and their nullable forms. A computed key, an enum
 or a `bool` in that order, and a base query whose order a `Select` follows, page by offset, as `KeysetPaging = false`
-does everywhere. It applies on SQL Server and SQLite only, which put nulls first going up, as the comparison takes them;
-on other providers the model pages by offset. The re-read after a reload, a sort or a filter change starts from the
-first row in one query, as by offset.
+does everywhere. It applies on SQL Server, PostgreSQL, MySQL and SQLite only, where the comparison knows if nulls come
+first or last; on other providers the model pages by offset. On PostgreSQL, whose nulls come after the values going up and
+which serves both together from no index, the page where a nullable column's values end takes a second query, for the nulls.
+The re-read after a reload, a sort or a filter change starts from the first row in one query, as by offset.
 
 **The last row read must come back first.** The model reads it again with each page, checks it by its key and drops it.
 When another row comes in its place, and the last one is still in the query, its values do not say where the database has
@@ -682,7 +733,8 @@ own so that the key stays unique, and let `ChildrenQueryFn` switch on the parent
   paged children, is sorted by the database when every sorted column is an `EFProperty`, so it stays paged; another column
   reads all of it, to sort it in memory. A level read whole before the sort is sorted in memory, with no query, even on an
   `EFProperty`: where the database orders the column otherwise than .NET, an enum stored as its name or text under a
-  collation of its own, those levels and the ones the database sorts show their rows in the two orders.
+  collation of its own or, on SQL Server, with apostrophes, hyphens or dashes, those levels and the ones the database sorts show
+  their rows in the two orders.
 - **The current row** is put back by its path after a change, an expansion, a filter, a sort or a reload, the levels on it
   read as many pages as it takes, or on its nearest ancestor still shown.
 - **`ReloadItemAsync(rowIndex)`** reads the row again through its parent's query and its children when next shown;
@@ -779,9 +831,224 @@ changes; a wrapper whose own rows change, one that filters them on a switch of t
 `FireModelChanged`, as a model derived from `AGridModel<T>` does. A wrapper that changes the sort overrides
 `SetSortedColumns`, through which its `SetSortedColumn` goes too, and `GetSortedColumns`.
 
+## `PagedDataGridModel<T>`
+
+A paged model over a source other than EF Core, a SQL query run with Dapper or a web service. Two functions read it, and the
+model does the rest as `EFDataGridModel` does: it reads on as the grid pages, finds the current row again after a sort, a
+filter or a reload, and searches as the user types. `EditablePagedDataGridModel<T>` adds insert, edit and cancel. Both are in
+the `Glazor.Paging` package, need a `Spinner` on the grid as the EF models do, and are the page's to dispose. They run on Blazor Server
+only, as `EFDataGridModel` does: the render waits for the rows, and a WebAssembly page cannot.
+
+```csharp
+_model = new EditablePagedDataGridModel<Order>
+{
+    ItemKeyExpr = o => o.Id,
+    ReadPageFn = _orders.ReadPageAsync,   // a page of rows
+    ReadRowFn = _orders.ReadRowAsync,     // one row, by its key
+};
+```
+
+```razor
+<Grigliaria TGridItem="Order" Model="_model" Spinner="@Gui.Spinner">
+    <GridColumn Name="Id" Label="No." EFProperty="o => o.Id" />
+    <GridColumn Name="Customer" Label="Customer" EFProperty="o => o.Customer" />
+    <GridColumn Label="Total" Property="o => o.Quantity * o.Price" Sortable="false" Filterable="false" />
+</Grigliaria>
+```
+
+**`EFProperty` or `Property` says who sorts and filters a column.** With `EFProperty`, whatever the source is, the model asks
+`ReadPageFn` for it, by the column's `Name`: set one, as a column without it is named after its label, which may be translated.
+The expression is only read in memory, to show the value. With `Property` the functions are asked nothing and memory does it: a
+filter reads on until it has a page of rows, and a sort orders only the rows read so far, as on a paged EF model.
+
+**`ItemKeyExpr` gives a key that compares by value**: one value, or several as `o => ValueTuple.Create(o.Year, o.Number)`, as an
+expression takes no tuple literal, or a record. Not an anonymous type: `ReadRowFn` gets the key as an `object`, and has no type to
+cast it to. An array, or a class with no `Equals` of its own, alone or as a member, never equals the key read again, and the
+first read throws. The expression is only read in memory, so it may call a method of yours; that must give a key that is
+`IComparable`, a `ValueTuple` for one, where a column is sorted in memory: rows equal on it follow the key, and one that cannot be
+compared throws.
+
+### The two functions
+
+`ReadPageFn(request, ct)` gives the rows of a page:
+
+| `PageRequest` | |
+| --- | --- |
+| `RowIndex`, `Count` | Skip and take. **Fewer rows than `Count` means the end of the data**; more than `Count` throws. `Count` is up to `int.MaxValue`, for all the rows left, under `ReadAll` or `ReadAllDataAsync`. |
+| `Sort` | The columns to sort by, each a `Name` and `Asc`, the first deciding. **End the order with the row's key**, or rows equal on these columns can be read twice or skipped. Empty for the key alone. |
+| `Filters` | The filters to apply, by column name, none of them void. |
+
+`ReadRowFn(request, ct)` gives the row with `request.Key`, or null when there is none or `request.Filters` do not admit it. It runs
+after an edit, on `ReloadItemAsync`, and to know whether the current row is still there to be found. Cast the key to its own type:
+`(int)request.Key`, or `var (year, number) = ((int, int))request.Key` for a tuple. A service that
+reads a row by its key alone lets the request compare the filters in memory:
+
+```csharp
+ReadRowFn = async (request, ct) => await api.GetOrderAsync((int)request.Key, ct) is { } order && request.Admits(order) ? order : null,
+```
+
+The model gives the request what `Admits` compares with, `AdmitsFn`; a test of yours that makes a request with filters sets it.
+
+Both return a `ValueTask`: an `async` lambda fits as it is, and a method of yours is declared so.
+They run off the circuit's dispatcher while the grid waits, so they must not reach a component, and they stop on `ct`.
+
+A filter says what it asks through its own type or through two interfaces that hide the type of its values:
+
+| Filter | What to read |
+| --- | --- |
+| `DefaultDef` | `GetValue()`, the text, null for none; `Contains`, or else starts with; `IncludeNull` |
+| `BoolDef` | `GetValue()`, null for both; `IncludeNull` |
+| `IRangeDef`: `NumberDef`, `DateDef` | `GetBounds()`, a `RangeBounds`: `From`, `End`, each null for none, and `EndExcluded`; `MustIncludeNull()`. Use `End`, not the definition's `To`: a "To" of 10:30 covers the whole minute, so it ends before 10:31. |
+| `ISetDef`: `EnumDef`, `SetDef`, the distinct ones | `GetSelectedKeys()`, null when every value is selected, but for an `EnumDef`, which gives its members; `MustIncludeNull()`. The keys are the column's values, an enum's members included, unless the definition selects by a key of its own. |
+| `ListValuesInSetDef`, on a collection column | Neither interface: declare the column with `Property`, and memory filters it. |
+
+**A filter takes NaN as null**, as [everywhere in the grid](grigliaria.md#filtering), so a source that stores it passes it by
+`MustIncludeNull()` too. PostgreSQL puts NaN over every number, and `value >= 5` alone admits it: write
+`value >= 5 AND value <> 'NaN'`, or, when nulls pass, `value >= 5 OR value = 'NaN' OR value IS NULL`. The Dapper source below is
+for SQL Server, which has no NaN.
+
+### With Dapper
+
+A source for SQL Server. The columns' names are those of the table; a name reaches the SQL text only if the page declared a
+column with it, and every value goes as a parameter. Dapper takes a `DateOnly` or a
+`TimeOnly` only with a type handler of yours, `SqlMapper.AddTypeHandler`. The demo's Paged grid with Dapper page has one for
+SQLite, over a query with joins.
+
+```csharp
+public class OrdersSource(string connectionString)
+{
+    public async ValueTask<IReadOnlyList<Order>> ReadPageAsync(PageRequest request, CancellationToken ct)
+    {
+        DynamicParameters args = new(new { skip = request.RowIndex, count = request.Count });
+        string where = Where(request.Filters, args);
+        string order = string.Join(", ", request.Sort.Select(k => $"[{k.Name}] {(k.Asc ? "ASC" : "DESC")}")
+            .Concat(request.Sort.Any(k => k.Name == "Id") ? [] : ["[Id]"]));   // SQL Server refuses a column named twice
+        await using SqlConnection connection = new(connectionString);
+        return (await connection.QueryAsync<Order>(new CommandDefinition(
+            $"SELECT * FROM Orders WHERE {where} ORDER BY {order} OFFSET @skip ROWS FETCH NEXT @count ROWS ONLY", args, cancellationToken: ct))).AsList();
+    }
+
+    public async ValueTask<Order?> ReadRowAsync(RowRequest<Order> request, CancellationToken ct)
+    {
+        DynamicParameters args = new(new { key = request.Key });
+        string where = Where(request.Filters, args);
+        await using SqlConnection connection = new(connectionString);
+        return await connection.QuerySingleOrDefaultAsync<Order>(new CommandDefinition(
+            $"SELECT * FROM Orders WHERE [Id] = @key AND {where}", args, cancellationToken: ct));
+    }
+
+    private static string Where(IReadOnlyDictionary<string, AFilterDef> filters, DynamicParameters args)
+    {
+        string where = "1 = 1";
+        int n = 0;
+        foreach (var (name, filter) in filters)
+        {
+            string column = $"[{name}]";
+            (string condition, bool includeNull) = filter switch
+            {
+                DefaultDef text => (Like(column, text), text.IncludeNull),
+                BoolDef flag => (flag.GetValue() is { } value ? $"{column} = {Param(value)}" : "1 = 1", flag.IncludeNull),
+                IRangeDef range => (Between(column, range.GetBounds()), range.MustIncludeNull()),
+                ISetDef set => (set.GetSelectedKeys() is { } keys ? $"{column} IN {Keys(keys)}" : "1 = 1", set.MustIncludeNull()),
+                _ => throw new NotSupportedException($"No SQL for a {filter.GetType().Name}"),
+            };
+            where += includeNull ? $" AND ({condition} OR {column} IS NULL)" : $" AND ({condition} AND {column} IS NOT NULL)";
+        }
+        return where;
+
+        string Param(object value)
+        {
+            string name = $"p{n++}_";   // Dapper names a list's values p1_1, p1_2: as p11, p12 they could be other parameters
+            args.Add(name, value);
+            return "@" + name;
+        }
+
+        // SQL Server takes 2,100 parameters at most, for all the filters: a long list goes as one, in JSON. So do dates:
+        // Dapper sends each as a datetime, rounded to some 3 ms, which a datetime2 differs from
+        string Keys(IReadOnlyCollection<object> keys) => keys.Count <= 100 && keys.FirstOrDefault() is not DateTime ? Param(keys)
+            : $"(SELECT [value] FROM OPENJSON({Param(JsonSerializer.Serialize(keys))}) WITH ([value] nvarchar(4000) '$'))";
+
+        string Between(string column, RangeBounds bounds) =>
+            (bounds.From == null ? "1 = 1" : $"{column} >= {Param(bounds.From)}")
+            + (bounds.End == null ? "" : $" AND {column} {(bounds.EndExcluded ? "<" : "<=")} {Param(bounds.End)}");
+
+        string Like(string column, DefaultDef text)
+        {
+            if (text.GetValue() is not { } value)
+                return "1 = 1";
+            string literal = Regex.Replace(value, @"[\\%_\[]", @"\$0");   // LIKE's own characters
+            return $@"{column} LIKE {Param((text.Contains ? "%" : "") + literal + "%")} ESCAPE '\'";
+        }
+    }
+}
+```
+
+### Options
+
+| Option | Default | |
+| --- | --- | --- |
+| `MaxPageSize` | no limit | The most rows `ReadPageFn` is asked for at once. Set it for a service that caps its pages: a page cut short by the service would be taken for the end of the data. |
+| `NullsLast` | `false` | Whether the source puts nulls last going up, as PostgreSQL and Oracle do. NaN goes with them, between the numbers and the nulls. The search on the sorted column needs it on a column with nulls or NaN, and the sorts in memory follow it. |
+| `MinRowsToRead`, `ReadAll`, `AlwaysRestoreCurrentPK`, `SpillDirectory`, `CreateItemsListFn` | | As on [`EFDataGridModel`](#configuration). |
+
+- **The rows read go to disk past the first 32 chunks**, as plaintext, so they must be serializable by MessagePack: see
+  [Paging stores rows on disk](#paging-stores-rows-on-disk), which holds here too. `CreateItemsListFn` keeps them in memory.
+- **Paging is by offset**, so a page deep in a table costs more than the first, and rows other users insert or delete before the
+  rows read shift the next page.
+- **A search far down reads every row on the way**, a window at a time: there is no count to go by, as an EF model has.
+- **The search on the sorted column compares text in memory**, with `Comparer<string>.Default`: where the source sorts text
+  otherwise, override `GetComparerForColumn`, as [on the EF models](#requirements-and-gotchas). On SQL Server, names with
+  apostrophes, hyphens or dashes are such a case.
+- **An order of your own with no sort**, one other than the key, reads correctly, but a row whose edit moves it in that order
+  stays where it is until the next reload. Call `SetSortedColumn` when you create the model instead: the header then shows it.
+- **After an edit**, save the row and call `PostAsync`, as on [the other editable models](#editabledatagridmodelt). A row edited
+  out of the filter, or moved in the order, does as [on the EF models](#reloading).
+
+## `PagedFolderModel<T>`
+
+The tree of [`EFFolderModel`](#effoldermodeltdbcontext-tgriditem) over a source other than EF Core, SQL run with Dapper or a web
+service, in the `Glazor.Paging` package. One function reads the children of a folder; everything that section says of
+loading, filters, virtual folders, paged children, sort, the current row, several parents and zoom holds here. For a tree that
+is in memory, or quick to read, [`FolderModel`](#foldermodelt) is simpler.
+
+```csharp
+_model = new PagedFolderModel<Folder>
+{
+    ItemKeyExpr = f => f.Id,
+    IsFolderFn = f => f.IsFolder,
+    ReadChildrenFn = async (request, ct) =>
+    {
+        string order = string.Join(", ", request.Sort.Select(k => $"[{k.Name}] {(k.Asc ? "ASC" : "DESC")}").DefaultIfEmpty("[Name]")
+            .Concat(request.Sort.Any(k => k.Name == "Id") ? [] : ["[Id]"]));
+        await using SqlConnection connection = new(connectionString);
+        return (await connection.QueryAsync<Folder>(new CommandDefinition($"""
+            SELECT * FROM Folders WHERE ParentId = @parent OR (@parent IS NULL AND ParentId IS NULL)
+            ORDER BY {order} OFFSET @skip ROWS FETCH NEXT @count ROWS ONLY
+            """, new { parent = request.Parent?.Id, skip = request.RowIndex, count = request.Count }, cancellationToken: ct))).AsList();
+    },
+};
+```
+
+- **`ReadChildrenFn(request, ct)`** gives the children of `request.Parent`, null for the roots, a virtual folder of yours
+  included. It skips `RowIndex` and gives `Count`, `int.MaxValue` for a folder read whole; **fewer than `Count` means the end**,
+  more throws. A service that gives every root at once needs `MinRowsToRead = int.MaxValue`, and one that caps its pages
+  `MaxPageSize`.
+- **`request.Sort`** has the columns the grid is sorted by when all are declared with `EFProperty`, for the roots and for a folder
+  opened under that sort, read whole or in pages. Empty, the order is yours. Either way end it with the key. The grid's filters are never asked: they apply in memory, as on
+  `EFFolderModel`.
+- **`ReadChildFn(request, ct)`** gives the row with `request.Key` among the children of `request.Parent`, null when it is not there;
+  only `ReloadItemAsync` needs it. **`ParentFn(row, ct)`** gives a row's parent, null for a root; only `GoToAsync` needs it.
+- **`ItemKeyExpr`** is an expression so that the model knows the key's type before it reads: a memento saves the folders
+  expanded when it is a single value. It must compare by value, or the first read throws, and `ReadChildFn`
+  casts it: a composite one is a tuple or a record, as on [`PagedDataGridModel`](#pageddatagridmodelt).
+- **`NullsLast`** says where the source puts nulls and NaN, as on [`PagedDataGridModel`](#pageddatagridmodelt).
+
+It keeps the rows read in memory, runs on Blazor Server only and needs a `Spinner`, as `EFFolderModel` does.
+
 ## A paged model of your own
 
-A source other than EF Core, a web service or Dapper, is paged by a model derived from `AGridModel<T>` that implements
+[`PagedDataGridModel<T>`](#pageddatagridmodelt) takes a source that skips and takes rows. One that it does not fit, a service that
+pages by a token of its own say, is paged by a model derived from `AGridModel<T>` that implements
 `IDataGridModel<T>` and `IAsyncGridModel<T>`. The grid drives it through a few members:
 
 - **`RequiresFetch()`** returns true, so the grid calls `FetchRowsAsync` before it renders a page.
@@ -790,6 +1057,8 @@ A source other than EF Core, a web service or Dapper, is paged by a model derive
   grid fetches the page again once, and throws if the second fetch comes back short too. It runs off the circuit's
   dispatcher while the render waits for it, so it must not reach a component (`InvokeAsync`), and it stops on `ct`,
   which the spinner's budget cancels.
+- **`FetchRowsAsync(0, 0, ct)`** is the first call of each render, before the grid asks for the current row: a model that finds
+  the current row again after a sort, a filter or a reload does it there.
 - **`GetRowCount()`** returns `int.MaxValue` while the count is not known, and the exact count once a fetch has found the end.
   `GetCurrentRowCount()` and `GetDataView()` hold the rows read so far.
 - **`GetItem(rowIndex)`** throws `ArgumentOutOfRangeException` for a row not read yet, as `EFFolderModel` does, while
@@ -868,6 +1137,7 @@ A model that sorts follows the sortable-column rule as the built-in ones do: it 
 registers rather than at the first sort.
 
 Columns are added in the constructor with `AddColumn`, or in markup with `GridColumn` and `Property`. The editing and
-in-memory filter support the EF models use is not open yet; the roadmap lists it. `CanDoContainsSearch` and
+in-memory filter support of the built-in models is not open to it: a model of your own that edits rows implements
+`IEditableDataGridModel<T>` whole. `CanDoContainsSearch` and
 `ContainsSearchAsync` have default implementations that say the model does not support the search, so the sample leaves
 them out.

@@ -207,7 +207,9 @@ filter matches the stored value's text; a bound pushed down takes the column's S
 drops the bound's time, and on SQL Server a bound beyond a `decimal(p,s)` or a `datetime` makes the query fail. Do not
 propose a key comparer on the sets, `EF.Constant` bounds, leaving such values out, a time-zone-aware day end, casting the
 column back for a range or a text filter (the cast failed on ticks and typed ids, and rounded decimals on SQL Server), or
-reading the column's SQL type from the EF model to adjust the bounds, which a projected row does not allow.
+reading the column's SQL type from the EF model to adjust the bounds, which a projected row does not allow. On PostgreSQL a
+date bound goes as UTC to a column that takes only UTC, as the parameter EF builds for the query tells (`UtcDates`), not the
+EF model.
 
 **A column with no `Name` is named after its first `Label`,** and keeps that name when the label changes; one passed must
 have a value, and under `@foreach` the docs ask for a `Name` or a `@key` (grigliaria.md § Columns). Do not propose renaming
@@ -273,8 +275,17 @@ paging-offset bookkeeping, and `CreateKeyPredicate` is private. Do not propose n
 `VersionedList`, `MessagePackConf`, the date formatters, `Comparers` and `EqComparers` are used by projects
 that depend on Glazor. A few members stay internal, the `IsNumber` extension methods among them; `Utils.IsNumber` is
 public. Do not propose hiding the helpers. `OnDiskChunkedList`, `MessagePackConf` and the
-date formatters ship in `Glazor.EntityFrameworkCore`, still in `Glazor.Misc`, so that the `Glazor` package does not depend
-on MessagePack.
+date formatters ship in `Glazor.Paging`, still in `Glazor.Misc`, so that the `Glazor` package does not depend on MessagePack.
+
+**`Glazor.Paging` holds what is paged and is not EF Core:** `PagedDataGridModel`, its editable version, `PagedFolderModel`, and the
+bases `EFDataGridModel` and `EFFolderModel` derive from too, `APagedGridModel` and `AFolderGridModel`, in the namespaces
+`Glazor.Grds.Mdls` and `Glazor.Misc`. A Dapper host gets it without EF Core, and an EF host through
+`Glazor.EntityFrameworkCore`. The bases' constructors and the members their models implement stay internal. Do not propose
+merging it into either package, splitting the list into one of its own, or opening the bases.
+
+**`AsyncHelper` stays, `AsyncContext` was tried.** AsyncEx's `AsyncContext` waits for ever on the Blazor dispatcher as
+`AsyncHelper` does, hangs when the work blocks on another task, and was many times slower with many callers blocked at once,
+4 s against 0.2 s for 20 queries of 100 ms. Do not propose replacing one with the other.
 
 **`ExprUtils` is public API.** Its null-safe expression helpers serve a host that writes its own filter predicates, though
 docs/ does not mention it. The types listed under "Other public types" in Technical_Documentation.md, `EnumModel` and
@@ -368,7 +379,7 @@ in the paging order puts it back where it was, so the rows read can be out of or
 until the next fetch, or for good under `ReadAll`. Only `SearchOnSortedColumnAsync` sorts them again first, the current
 row following its record, since its binary search needs the order. Do not propose sorting again after every post.
 
-**The current-row restore asks the database only.** When a reload did not bring the current row back, `KeyIsInQuery`
+**The current-row restore asks the database only.** When a reload did not bring the current row back, `KeyIsInSource`
 asks whether the filters the database applies still admit its key, and a row they exclude is not looked for. A row only a
 filter applied in memory excludes is looked for to the end of the table: testing it in memory would read the row and run
 the host's `RefineItemAsync` once more on every restore. Do not propose testing the filters applied in memory there.

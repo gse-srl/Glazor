@@ -121,7 +121,7 @@ public class JsModuleTests
     }
 
     /// <summary>
-    /// The touch scroller is registered again after every render, and a scroll step makes one: a swipe in progress must survive
+    /// The touch scroller is registered again when a parameter changes, during a swipe too: one in progress must survive
     /// that, unless the scroller comes back disabled, when the rest of the gesture belongs to the browser.
     /// </summary>
     [Test]
@@ -267,7 +267,8 @@ public class JsModuleTests
     /// <summary>
     /// With ExclusiveClick a double-click whose clicks are 300 ms apart, well inside the usual OS interval, must run the
     /// double-click alone; a single click still runs, once, when the window has passed, whatever other mouse event the element
-    /// handles meanwhile. A click held back while its component is cleaned up or disabled does not run.
+    /// handles meanwhile, and so do two clicks on two targets inside the element. A click held back while its component is
+    /// cleaned up or disabled does not run.
     /// </summary>
     [Test]
     public void ExclusiveClickKeepsASlowDoubleClickWholeTest()
@@ -280,6 +281,8 @@ public class JsModuleTests
             Assert.That(Calls(result, "singleClick"), Is.EqualTo(new[] { "click" }));
             foreach (JsonProperty next in result.GetProperty("followed").EnumerateObject())
                 Assert.That(Calls(result.GetProperty("followed"), next.Name), Is.EqualTo(new[] { next.Name, "click" }), $"a {next.Name} while the click was held");
+            Assert.That(Calls(result, "twoTargets"), Is.EqualTo(new[] { "click a", "click b" }), "two clicks, no double-click");
+            Assert.That(Calls(result, "afterDoubleClick"), Is.EqualTo(new[] { "dblclick", "click b" }), "the click after a double-click, with its own target");
             Assert.That(Calls(result, "afterCleanup"), Is.Empty, "the component was cleaned up while the click was held");
             Assert.That(Calls(result, "afterDisable"), Is.Empty, "the component was disabled while the click was held");
         });
@@ -298,7 +301,7 @@ public class JsModuleTests
     }
 
     /// <summary>
-    /// The .NET side registers again after every render so that a parameter change reaches the JS side; before, the finger count
+    /// The .NET side registers again when a parameter changes, so that it reaches the JS side; before, the finger count
     /// was read by the constructor only, so a Fingers set after the first render changed nothing.
     /// </summary>
     [Test]

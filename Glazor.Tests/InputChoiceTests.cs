@@ -3,6 +3,7 @@ using Glazor.Inputs;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.AspNetCore.Components.Rendering;
+using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
 using System.ComponentModel.DataAnnotations;
 using System.Linq.Expressions;
@@ -54,12 +55,26 @@ public class InputChoiceTests
     {
         using BunitContext ctx = NewContext();
         var cut = ctx.Render<Host>();
-        cut.FindAll("input[type=radio]")[1].Change(true);
+        cut.FindAll("input[type=radio]")[1].Change("on");
         Assert.Multiple(() =>
         {
             Assert.That(cut.Instance.Changes, Is.EqualTo(new[] { "B" }), "the change carries the item's value");
             Assert.That(cut.FindAll("label.selected"), Has.Count.EqualTo(1), "one item shows chosen");
             Assert.That(cut.Find("label.selected").TextContent.Trim(), Is.EqualTo("B"));
+        });
+    }
+
+    /// <summary>A browser sends a radio button's change as text: one raised with a bool, as a bUnit test may, is ignored.</summary>
+    [Test]
+    public void AChangeRaisedWithABoolIsIgnoredTest([Values] bool clearable)
+    {
+        using BunitContext ctx = NewContext();
+        var cut = ctx.Render<Host>(ps => ps.Add(h => h.Clearable, clearable));
+        cut.FindAll("input[type=radio]")[1].Change(true);
+        Assert.Multiple(() =>
+        {
+            Assert.That(cut.Instance.Changes, Is.Empty, "the host is not asked");
+            Assert.That(cut.Find("label.selected").TextContent.Trim(), Is.EqualTo("A"));
         });
     }
 
@@ -75,7 +90,7 @@ public class InputChoiceTests
             builder.CloseElement();
         };
         var cut = ctx.Render<Host>(ps => ps.Add(h => h.ItemTemplate, template));
-        cut.FindAll("input[type=radio]")[2].Change(true);
+        cut.FindAll("input[type=radio]")[2].Change("on");
         Assert.Multiple(() =>
         {
             Assert.That(cut.FindAll("label b").Select(b => b.TextContent), Is.EqualTo(new[] { "Size A", "Size B", "Size C" }));
@@ -95,7 +110,7 @@ public class InputChoiceTests
         var cut = ctx.Render<Host>();
         cut.Instance.TakeChanges = false;
         string? before = cut.Find("input[checked]").GetAttribute("checked");
-        cut.FindAll("input[type=radio]")[1].Change(true);
+        cut.FindAll("input[type=radio]")[1].Change("on");
         var chosen = cut.FindAll("input[checked]");
         Assert.Multiple(() =>
         {
@@ -104,6 +119,35 @@ public class InputChoiceTests
             Assert.That(cut.Find("label.selected").TextContent.Trim(), Is.EqualTo("A"), "the host's value stays chosen");
             Assert.That(chosen[0].GetAttribute("checked"), Is.Not.EqualTo(before), "an attribute that changed is applied to the element again");
         });
+    }
+
+    /// <summary>The input, keeping what each radio button's change handler says it updates.</summary>
+    private sealed class ProbedChoice : InputChoice<string, string>
+    {
+        public List<string?> Updated = [];
+
+        protected override void BuildRenderTree(RenderTreeBuilder builder)
+        {
+            base.BuildRenderTree(builder);
+#pragma warning disable BL0006   // the frame is the only place that says it
+            var frames = builder.GetFrames();
+            Updated = [.. frames.Array.Take(frames.Count).Where(f => f.FrameType == RenderTreeFrameType.Attribute && f.AttributeName == "onchange")
+                .Select(f => f.AttributeEventUpdatesAttributeName)];
+#pragma warning restore BL0006
+        }
+    }
+
+    /// <summary>
+    /// With no choice yet, a click the host does not take leaves no attribute that changes: the change handler tells Blazor
+    /// that the click checked the radio button, so that it unchecks it again.
+    /// </summary>
+    [Test]
+    public void AClickTellsBlazorWhatItCheckedTest([Values] bool clearable)
+    {
+        using BunitContext ctx = NewContext();
+        Answer model = new();
+        var cut = ctx.Render<ProbedChoice>(ps => ps.Add(c => c.Items, Items).Add(c => c.Clearable, clearable).Add(c => c.ValueExpression, () => model.Choice!));
+        Assert.That(cut.Instance.Updated, Is.EqualTo(new[] { "checked", "checked", "checked" }));
     }
 
     /// <summary>
@@ -170,10 +214,10 @@ public class InputChoiceTests
     {
         using BunitContext ctx = NewContext();
         var cut = ctx.Render<Host>(ps => ps.Add(h => h.Clearable, true).Add(h => h.Disabled, true));
-        cut.FindAll("input[type=radio]")[2].Change(true);
+        cut.FindAll("input[type=radio]")[2].Change("on");
         cut.FindAll("input[type=radio]")[0].Click();
         cut.FindAll("input[type=radio]")[0].KeyDown(new KeyboardEventArgs { Key = "Delete" });
-        cut.FindAll("input[type=radio]")[1].Change(true);
+        cut.FindAll("input[type=radio]")[1].Change("on");
         Assert.That(cut.Instance.Changes, Is.Empty, "C and B are not chosen, and A, the item chosen, is not taken back");
     }
 
@@ -187,11 +231,11 @@ public class InputChoiceTests
         using BunitContext ctx = NewContext();
         var cut = ctx.Render<Host>(ps => ps.Add(h => h.Clearable, true).Add(h => h.ItemDisabled, item => item != "B"));
         bool[] disabledAtFirst = cut.FindAll("input[type=radio]").Select(r => r.HasAttribute("disabled")).ToArray();
-        cut.FindAll("input[type=radio]")[2].Change(true);
+        cut.FindAll("input[type=radio]")[2].Change("on");
         Assert.That(cut.Instance.Changes, Is.Empty, "C is not chosen");
         cut.FindAll("input[type=radio]")[0].Click();
-        cut.FindAll("input[type=radio]")[0].Change(true);
-        cut.FindAll("input[type=radio]")[1].Change(true);
+        cut.FindAll("input[type=radio]")[0].Change("on");
+        cut.FindAll("input[type=radio]")[1].Change("on");
         Assert.Multiple(() =>
         {
             Assert.That(disabledAtFirst, Is.EqualTo(new[] { false, false, true }), "A, chosen, is enabled; C is not");
@@ -225,7 +269,7 @@ public class InputChoiceTests
             .Add(c => c.ValueChanged, id => shirt.SizeId = id)
             .Add(c => c.ValueExpression, () => shirt.SizeId));
         Assert.That(cut.Find("label.selected").TextContent.Trim(), Is.EqualTo("Medium"), "the item whose key is the value");
-        cut.FindAll("input[type=radio]")[2].Change(true);
+        cut.FindAll("input[type=radio]")[2].Change("on");
         Assert.That(shirt.SizeId, Is.EqualTo(3));
     }
 
@@ -268,7 +312,7 @@ public class InputChoiceTests
             Assert.That(cut.Find("[role=radiogroup]").GetAttribute("aria-invalid"), Is.EqualTo("true"), "a required field with no choice is invalid after a validation");
             Assert.That(cut.Find("[role=radiogroup]").ClassList, Does.Contain("invalid"));
         });
-        cut.FindAll("input[type=radio]")[2].Change(true);
+        cut.FindAll("input[type=radio]")[2].Change("on");
         Assert.Multiple(() =>
         {
             Assert.That(model.Choice, Is.EqualTo("C"));

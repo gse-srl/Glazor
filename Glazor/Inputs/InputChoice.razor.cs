@@ -67,7 +67,8 @@ public partial class InputChoice<TItem, TValue> : InputBase<TValue>
     private string? TextFor(TItem item) => TextOf != null ? TextOf(item) : item?.ToString();
 
     // The value changes at every render, so the diff applies "checked" again: after a click the host did not take, the
-    // browser shows the item clicked while the attribute rendered is still the one of the value. InputRadio does the same.
+    // browser shows the item clicked while the attribute rendered is still the one of the value. With no value there is none to
+    // apply: the binding of "checked" tells Blazor that the click set it, so that it is taken off again. InputRadio does both.
     private string ToggledChecked()
     {
         _checkedToggle = !_checkedToggle;

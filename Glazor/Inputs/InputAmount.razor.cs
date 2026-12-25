@@ -142,13 +142,14 @@ public partial class InputAmount : InputNumber<decimal?>, IAsyncDisposable
     }
 
     // decimal.TryParse takes a thousands separator anywhere; here each one must be followed by a group of the culture's size
+    // or, where the sizes differ, as en-IN's 3 then 2, by thousands throughout: 1,23,456 or 123,456
     private static bool GroupsAreInPlace(string text, NumberFormatInfo format)
     {
         string separator = format.NumberGroupSeparator;
         if (separator.Length == 0 || !text.Contains(separator, StringComparison.Ordinal))
             return true;
-        if (format.NumberGroupSizes is not [int size] || size <= 0)
-            return true;   // a culture with groups of several sizes is left to the parser
+        if (format.NumberGroupSizes is not [int size, ..] || size <= 0)
+            return true;
         int decimalAt = text.IndexOf(format.NumberDecimalSeparator, StringComparison.Ordinal);
         string whole = decimalAt >= 0 ? text[..decimalAt] : text;
         if (decimalAt >= 0 && text.IndexOf(separator, decimalAt, StringComparison.Ordinal) >= 0)
@@ -156,10 +157,22 @@ public partial class InputAmount : InputNumber<decimal?>, IAsyncDisposable
         string[] groups = whole.Split(separator);
         // the digits are counted, not the characters: a culture's minus may be U+2212, come with a direction mark, or follow
         // the last group
-        int leading = groups[0].Count(char.IsAsciiDigit);
-        if (leading == 0 || leading > size)
-            return false;
-        return groups.Skip(1).All(g => g.Count(char.IsAsciiDigit) == size);
+        int[] digits = [.. groups.Select(g => g.Count(char.IsAsciiDigit))];
+        return Fit(digits, format.NumberGroupSizes) || Fit(digits, [size]);
+    }
+
+    // The sizes go from the last group back, the last size for all the groups left; 0 leaves the rest in one group
+    private static bool Fit(int[] digits, int[] sizes)
+    {
+        for (int i = 0; i < digits.Length; i++)
+        {
+            int size = sizes[Math.Min(i, sizes.Length - 1)];
+            int count = digits[^(i + 1)];
+            bool first = i == digits.Length - 1;
+            if (count == 0 || (size == 0 ? !first : first ? count > size : count != size))
+                return false;
+        }
+        return true;
     }
 
     /// <inheritdoc/>

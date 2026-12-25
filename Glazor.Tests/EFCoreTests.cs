@@ -2618,14 +2618,15 @@ public class EFCoreTests : IDisposable
     }
 
     /// <summary>
-    /// The EF edit support is built only by EditableEFDataGridModel: a second one over the same model would keep an edit the
+    /// The edit support is built only by the editable models: a second one over the same model would keep an edit the
     /// model cannot see, and miss a move in the order at the reload. So the type is not public at all.
     /// </summary>
     [Test]
-    public void EFEditSupportIsBuiltOnlyByTheEditableModelTest()
+    public void EditSupportIsBuiltOnlyByTheEditableModelsTest()
     {
-        Assert.That(typeof(Glazor.EntityFrameworkCore.EditSupport<,>).IsPublic, Is.False);
         Assert.That(typeof(Glazor.Grds.Mdls.EditSupport<>).IsPublic, Is.False);
+        Type editing = typeof(APagedGridModel<>).GetNestedType("Editing", System.Reflection.BindingFlags.NonPublic)!;
+        Assert.That(editing.IsNestedFamANDAssem, Is.True, "private protected");
     }
 
     /// <summary>

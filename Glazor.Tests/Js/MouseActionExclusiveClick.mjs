@@ -1,6 +1,6 @@
 // Drives MouseAction.razor.js against a fake element carrying an exclusive click stroke and a double-click stroke,
-// with real timing: a slow double-click whose clicks are 300 ms apart, a single click, and a click followed by another mouse
-// event that a stroke handles. Prints the callbacks as JSON.
+// with real timing: a slow double-click whose clicks are 300 ms apart, a single click, a click followed by another mouse
+// event that a stroke handles, and clicks on two targets inside the element. Prints the callbacks as JSON.
 // Usage: node MouseActionExclusiveClick.mjs <path to MouseAction.razor.js copied as .mjs>
 import { pathToFileURL } from "node:url";
 const { registerMouseHandler, cleanup } = await import(pathToFileURL(process.argv[2]).href);
@@ -48,8 +48,27 @@ for (const [name, type, ctrlKey, init] of [["wheel", "wheel", false, { deltaY: 1
     calls.length = 0;
 }
 
-// A click held back, then the component cleaned up, or disabled, before the window passes: nothing reaches .NET
+// Two targets inside the element, each clicked once within the window: the browser counts each click as a first one. Then a
+// double-click on one and a click on the other
 const clickSpan = new El("SPAN", td);
+registerMouseHandler(clickSpan, { invokeMethodAsync: async (_, name, id) => { calls.push("click " + id); } }, "ProcessAsync", "click", false, false, true, "td", true, true);
+const [a, b] = [{ id: "a" }, { id: "b" }];
+td.dispatch("click", { target: a, detail: 1 });
+await sleep(200);
+td.dispatch("click", { target: b, detail: 1 });
+await sleep(700);
+const twoTargets = [...calls];
+calls.length = 0;
+td.dispatch("click", { target: a, detail: 1 });
+td.dispatch("click", { target: a, detail: 2 });
+td.dispatch("dblclick", { target: a, detail: 2 });
+await sleep(200);
+td.dispatch("click", { target: b, detail: 1 });
+await sleep(700);
+const afterDoubleClick = [...calls];
+calls.length = 0;
+
+// A click held back, then the component cleaned up, or disabled, before the window passes: nothing reaches .NET
 td.dispatch("click");
 cleanup(clickSpan, "td", "click", false, false);
 await sleep(700);
@@ -59,4 +78,4 @@ registerMouseHandler(clickSpan, { invokeMethodAsync: async () => { calls.push("c
 td.dispatch("click");
 registerMouseHandler(clickSpan, { invokeMethodAsync: async () => { calls.push("click"); } }, "ProcessAsync", "click", false, false, false, "td", true, true);
 await sleep(700);
-console.log(JSON.stringify({ slowDoubleClick, singleClick, followed, afterCleanup, afterDisable: [...calls] }));
+console.log(JSON.stringify({ slowDoubleClick, singleClick, followed, twoTargets, afterDoubleClick, afterCleanup, afterDisable: [...calls] }));

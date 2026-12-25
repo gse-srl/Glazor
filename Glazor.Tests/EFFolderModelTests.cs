@@ -1436,11 +1436,12 @@ public class EFFolderModelTests
         Assert.That(Ids(other).Take(3), Is.EqualTo(new[] { R1, A, B }));
     }
 
-    /// <summary>A stored tree state with no expanded nodes at all fails as a malformed store does, with a JsonException.</summary>
-    [Test]
-    public void TreeStateWithoutExpandedNodesIsAMalformedStoreTest()
+    /// <summary>A stored tree state with no expanded nodes at all, or a null one, fails as a malformed store does, with a JsonException.</summary>
+    [TestCase("""{"Expanded":null,"Zoom":null}""")]
+    [TestCase("""{"Expanded":[[1],null],"Zoom":null}""")]
+    public void TreeStateWithoutExpandedNodesIsAMalformedStoreTest(string stored)
     {
-        Assert.That(() => System.Text.Json.JsonSerializer.Deserialize<TreeState>("""{"Expanded":null,"Zoom":null}"""),
+        Assert.That(() => System.Text.Json.JsonSerializer.Deserialize<TreeState>(stored),
             Throws.TypeOf<System.Text.Json.JsonException>());
         Assert.That(System.Text.Json.JsonSerializer.Deserialize<TreeState>("""{"Expanded":[],"Zoom":null}""")!.Expanded, Is.Empty,
             "none expanded is a state");

@@ -15,7 +15,7 @@ namespace Glazor.Grds.Filters;
 /// <typeparam name="VT">The type of the values used for the range boundaries. Pushed down to a database the range compares
 /// with the type's own <c>&gt;=</c> and <c>&lt;=</c>: over a type without them, text or a comparable struct of your own,
 /// register the column with <c>Property</c>, so the range filters in memory.</typeparam>
-public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : ARangeDef<SELF, VT>
+public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT>, IRangeDef where SELF : ARangeDef<SELF, VT>
 {
     /// <summary>Whether a null value passes the filter.</summary>
     public abstract bool MustIncludeNull();
@@ -31,6 +31,12 @@ public abstract class ARangeDef<SELF, VT> : AFilterDef<SELF, VT> where SELF : AR
     /// bound, as <see cref="DateDef{VT}"/> does to the end of the minute or day its editor picks.
     /// </summary>
     protected virtual (VT? End, bool Excluded) GetEnd() => (GetTo(), false);
+
+    RangeBounds IRangeDef.GetBounds()
+    {
+        (VT? end, bool excluded) = GetEnd();
+        return new() { From = GetFrom(), End = end, EndExcluded = excluded };
+    }
 
     /// <inheritdoc/>
     public override bool IsVoid()

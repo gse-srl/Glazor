@@ -5,7 +5,7 @@ using Glazor.Grds.Props;
 using Glazor.Misc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using System.Collections.Immutable;
+using System.Data.Common;
 using System.Linq.Expressions;
 
 namespace Glazor.EntityFrameworkCore;
@@ -21,57 +21,25 @@ namespace Glazor.EntityFrameworkCore;
 /// not guaranteed; access from multiple threads should be synchronized externally if needed.</remarks>
 /// <typeparam name="TDbContext">The EF Core context type the model queries through <c>DbContextFactory</c>.</typeparam>
 /// <typeparam name="TGridItem">The type of the items managed by the data grid model. Must be a reference type.</typeparam>
-public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDataGridModel<TGridItem>, IReloadableGridModel<TGridItem>,
-        IAsyncGridModel<TGridItem>, IUpdatableModel<TGridItem>, IDisposable
+public class EFDataGridModel<TDbContext, TGridItem> : APagedGridModel<TGridItem>
     where TDbContext : DbContext where TGridItem : class
 {
     private static readonly ILogger<EFDataGridModel<TDbContext, TGridItem>> logger = LoggerSupport.Logger<EFDataGridModel<TDbContext, TGridItem>>();
 
-    private ISortableList<TGridItem>? _pocos;
-    private bool _allDataRead;
-    private int _notInMemFilteredPocosCount;
     private (object?[] Values, object Key)? _lastRead;   // the last row the query returned, by its values in the keyset order: the next page starts at it
     private bool _keysetRefused;   // until the next query: the rows do not follow the keyset order
     private bool _keysetRefusedLogged;
+    private bool _nullsLast;   // going up, as the database orders them: what is compared in memory follows it
+    private bool _nanOverNumbers;   // the same
+    private readonly Dictionary<string, bool> _sortedByWord = [];   // the same, for the text columns the database was asked about since the last reload
     private IReadOnlyList<Func<TGridItem, object?>>? _baseQueryOrder;   // the getters of the row members the base query orders by
     private bool _baseQueryOrderRead;
-
-    private int _currentRow;
-
-    /// <summary>
-    /// Default is false, when false paging is activated.
-    /// </summary>
-    public bool ReadAll { get; init; } = false;
-
-    /// <summary>
-    /// Default true that means that we try to restore the current row via its PK even if it requires extra data to be queried.
-    /// </summary>
-    public bool AlwaysRestoreCurrentPK { get; init; } = true;
-
-    /// <summary>
-    /// Where the paged model spills the chunks of rows it evicts from memory, as plaintext MessagePack files.
-    /// Default null, meaning the OS temp directory. This makes sense only if ReadAll is false.
-    /// </summary>
-    public string? SpillDirectory { get; init; }
-
-    private int _minRowsToRead = 1024;
-    /// <summary>
-    /// default 1024 and never less than 10, this makes sense only if ReadAll is false
-    /// </summary>
-    public int MinRowsToRead
-    {
-        get => _minRowsToRead;
-        init
-        {
-            _minRowsToRead = Math.Max(10, value);
-        }
-    }
 
     /// <summary>
     /// Default true. Each page starts at the last row read, by its values in the order the database pages by, in place of
     /// skipping the rows read: with an index on that order a page deep in a table costs as one near its start, and rows other
-    /// users insert or delete ahead of the rows read no longer shift the next page. It applies on SQL Server and SQLite, which
-    /// put nulls first going up as the comparison takes them, when that order is the sort pushed down, or with none the base
+    /// users insert or delete ahead of the rows read no longer shift the next page. It applies on SQL Server, PostgreSQL,
+    /// MySQL and SQLite, whose place for nulls the comparison knows, when that order is the sort pushed down, or with none the base
     /// query's own order or the key alone, and reads only plain members of the types it can compare: another provider, an enum,
     /// a <c>bool</c>, a computed key, a base query whose order a <c>Select</c> follows or a query an override of
     /// <see cref="CompleteQueryable"/> or <see cref="RefineQueryBeforeExec"/> orders again page by offset, as false does. So do
@@ -79,14 +47,6 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     /// whose type the EF model gets wrong, a member left out by a projection. This makes sense only if ReadAll is false.
     /// </summary>
     public bool KeysetPaging { get; init; } = true;
-
-    private RestorePoint? _memento;
-    private int _version;
-
-    private IReadOnlyList<SortedColumn> _sort = [];
-    private bool _unsortedInMemory;   // a row set at its index, or a read that failed: the type-ahead sorts the rows read again before it searches them
-
-    private readonly FiltersDefs _filtersDefs;
 
     /// <summary>
     /// Gives the context of each query and each row reload, disposed when it ends; <see cref="RefineItemAsync"/> gets the same one.
@@ -102,199 +62,29 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     /// <summary>
     /// The key of a row, as an expression so it can take part in queries: a column, or several as an anonymous type, a record, a
     /// class whose constructor takes its properties, or a tuple (<c>a => new { a.Policy, a.Number }</c>). Each member must be comparable, and the key as a whole must compare by value:
-    /// a composite key of a class that does not throws <see cref="InvalidOperationException"/> on first use.
+    /// an array, or a class that does not, throws <see cref="InvalidOperationException"/> on first use, also as a member.
     /// </summary>
     public required Expression<Func<TGridItem, object>> ItemKeyExpr { get; init; }
-
-    /// <summary>
-    /// Creates the list that holds the rows read, given a capacity hint. Without it a paged model holds them in an
-    /// <see cref="OnDiskChunkedList{T}"/>, which spills to <see cref="SpillDirectory"/>, and a <see cref="ReadAll"/> one in memory.
-    /// </summary>
-    public Func<int, ValueTask<ISortableList<TGridItem>>>? CreateItemsListFn { get; init; }
 
     private ItemKeyHelper<TGridItem>? _itemKey;
     private ItemKeyHelper<TGridItem> ItemKey => _itemKey ??= new(ItemKeyExpr);
 
     /// <summary>A model with no filter; the host sets <see cref="DbContextFactory"/>, <see cref="BaseQueryFn"/> and the key before the first read.</summary>
-    public EFDataGridModel()
+    public EFDataGridModel() : base(logger)
     {
-        _filtersDefs = new();
-    }
-
-    private bool _disposed;
-    private int _reloads;   // bumped by a reload, a Dispose and each read: a read in flight that sees it change was overtaken
-
-    /// <summary>Releases the rows read, with the chunks spilled to disk; a subclass that holds state of its own overrides it and calls the base.</summary>
-    public virtual void Dispose()
-    {
-        if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Disposing: {thisType}", this.GetType());
-        _disposed = true;
-        if (_pocos is IDisposable disposable)
-            disposable.Dispose();
-        _pocos = null;
-        ++_reloads;
-        GC.SuppressFinalize(this);
     }
 
     /// <inheritdoc/>
     public sealed override Func<TGridItem, object> GetItemKeyFn() => ItemKey.KeyFn;
 
-    void IUpdatableModel<TGridItem>.Set(int index, TGridItem element)
-    {
-        this.Set(index, element);
-    }
-
-    void IUpdatableModel<TGridItem>.Insert(int index, TGridItem element)
-    {
-        this.Insert(index, element);
-    }
-
-    TGridItem IUpdatableModel<TGridItem>.Remove(int index)
-    {
-        return this.Remove(index);
-    }
-
-    private protected void Set(int index, TGridItem element)
-    {
-        _pocos![index] = element;
-        ++_version;
-        _unsortedInMemory = true;
-    }
-
-    private protected void Insert(int index, TGridItem element)
-    {
-        _pocos!.Insert(index, element);
-        ++_version;
-        _currentRow = index;
-    }
-
-    private protected TGridItem Remove(int index)
-    {
-        TGridItem res = _pocos![index];
-        _pocos!.RemoveAt(index);
-        ++_version;
-        if (index < _currentRow || (index == _currentRow && index == _pocos.Count && _allDataRead))   // else the next row, still to read
-            --_currentRow;
-        return res;
-    }
-
-    /// <summary>Whether the model reads every row at its first query: <see cref="ReadAll"/>.</summary>
+    /// <summary>Whether the model reads every row at its first query: <see cref="APagedGridModel{TGridItem}.ReadAll"/>.</summary>
     public bool IsReadingAllData() => ReadAll;
 
-    /// <summary>Whether every row of the query has been read, so <c>GetRowCount</c> is the real count.</summary>
-    public bool AllDataRead() => _allDataRead && _pocos != null;
-
-    /// <summary>
-    /// Calling this method ensures that all rows are read from the ef storage.
-    /// </summary>
-    public async ValueTask ReadAllDataAsync(CancellationToken ct = default)
-    {
-        if (AllDataRead())
-            return;
-        await QueryDataAsync(int.MaxValue, ct);
-    }
-
     /// <summary>Whether the rows read are held in memory only, not in an <see cref="OnDiskChunkedList{T}"/> that spills them to disk.</summary>
-    public bool IsDataStoredInMem() => _pocos is not OnDiskChunkedList<TGridItem>;
-
-    /// <inheritdoc/>
-    public override bool RequiresFetch() => GetCurrentRowCountNoSync() < GetRowCountNoSync() || !IsDataStoredInMem();
+    public bool IsDataStoredInMem() => HoldsRowsInMemory();
 
     /// <summary>Whether the row must be fetched before it is read: it has not been read yet, or its chunk is on disk.</summary>
-    public bool MustBeFetched(int rowIndex)
-    {
-        if (!RequiresFetch())
-            return false;
-        if (_pocos != null)
-        {
-            if (_allDataRead)
-            {
-                if (rowIndex >= _pocos.Count)
-                    throw new ArgumentOutOfRangeException(nameof(rowIndex), $"rowIndex: {rowIndex} >= {_pocos.Count}");
-                return _pocos is OnDiskChunkedList<TGridItem> cl && !cl.IsInMemory(rowIndex);
-            }
-            if (rowIndex != int.MaxValue && rowIndex < _pocos.Count)
-            {
-                return _pocos is OnDiskChunkedList<TGridItem> cl && !cl.IsInMemory(rowIndex);
-            }
-        }
-        return true;
-    }
-
-    /// <inheritdoc/>
-    public override ValueTask<int> FetchRowsAsync(int rowIndex, int count, CancellationToken ct = default) => FetchPocosAsync(rowIndex, count, ct);
-
-    // By index into the rows read: a subclass that shows rows of its own maps its indexes in FetchRowsAsync, before calling here
-    private int FetchPocos(int rowIndex, int count)
-    {
-        return AsyncHelper.RunSync(() => FetchPocosAsync(rowIndex, count, CancellationToken.None).AsTask());
-    }
-
-    private async ValueTask<int> FetchPocosAsync(int rowIndex, int count, CancellationToken ct)
-    {
-        if (rowIndex < 0 || count < 0 || rowIndex + count < 0)
-            throw new ArgumentException($"Invalid parameters, rowIndex: {rowIndex} count: {count}");
-        SyncImpl(ct);
-        if (_pocos != null)
-        {
-            if (_allDataRead)
-            {
-                if (rowIndex < _pocos.Count && _pocos is OnDiskChunkedList<TGridItem> oncl)
-                    oncl.EnsureIsInMemory(rowIndex);
-                return Math.Max(0, Math.Min(count, _pocos.Count - rowIndex));
-            }
-            // already fetched
-            // to respect the "contract" we always try to fetch the next row
-            if ((rowIndex + count != int.MaxValue) && (rowIndex + count + 1) <= _pocos.Count)
-            {
-                if (rowIndex < _pocos.Count && _pocos is OnDiskChunkedList<TGridItem> oncl)
-                {
-                    oncl.EnsureIsInMemory(rowIndex);
-                    if (rowIndex + 1 < _pocos.Count)
-                        oncl.EnsureIsInMemory(rowIndex + 1);
-                }
-                return count;
-            }
-        }
-        int toBeFetched = count;
-        if (_pocos != null && rowIndex >= _pocos.Count)
-            toBeFetched = rowIndex - _pocos.Count + count;
-        await QueryDataAsync(toBeFetched == int.MaxValue ? toBeFetched : toBeFetched + 1, ct);
-        if (rowIndex < _pocos.RequireNotNull().Count && _pocos is OnDiskChunkedList<TGridItem> cl)
-            cl.EnsureIsInMemory(rowIndex);
-        if ((rowIndex + count) > 0 && (rowIndex + count) <= _pocos.Count)
-        {
-            return count;
-        }
-        return Math.Max(0, _pocos.RequireNotNull().Count - rowIndex);
-    }
-
-    /// <summary>The rows read, with the sort and the filters applied.</summary>
-    /// <returns>A snapshot list reflecting any sort order or filter applied, it is 
-    ///   unmodifiable but can change if the backend collection changes.<br/>
-    ///   Since the returned list may be backed by an OnDiskChunkedList do not use .ToList(), .ToArray(), etc on the result, you
-    ///   won't be able to load all data in memory.
-    /// </returns>
-    public sealed override IReadOnlyList<TGridItem> GetDataView()
-    {
-        SyncImpl();
-        if (_pocos == null)
-            return ImmutableList<TGridItem>.Empty;
-        return _pocos.AsReadOnly();
-    }
-
-    /// <inheritdoc/>
-    public override void Sync()
-    {
-        SyncImpl();
-    }
-
-    /// <inheritdoc/>
-    public override int GetDataVersion()
-    {
-        return _version;
-    }
+    public bool MustBeFetched(int rowIndex) => IsToBeFetched(rowIndex);
 
     /// <summary>
     /// Here you can change the IQueryable just before its execution and after Where filters were applied, for example to avoid the fetching of some
@@ -354,79 +144,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         return item;
     }
 
-    // The getters call this with no token and must keep doing so: a getter loading data on a cold model is
-    // the contract EFCoreTests pins. FetchRowsAsync and the two searches pass theirs through, so the first
-    // page's walk can be cancelled from the same token as every later page.
     /// <summary>Reads the first page when nothing is read yet, or after a reload reads back to the rows read before it and finds the current row again.</summary>
-    protected void SyncImpl(CancellationToken ct = default)
-    {
-        ObjectDisposedException.ThrowIf(_disposed, this);   // a query now would fill a spill list nobody disposes
-        if (_memento == null)
-        {
-            if (_pocos == null)
-                QueryData(MinRowsToRead, ct);
-            return;
-        }
-        RestorePoint memento = _memento.Value;
-        _memento = null;
-        if (memento.Size < 0)
-        {
-            if (_pocos == null)
-                QueryData(MinRowsToRead, ct);
-            return;
-        }
-        // all data read means every row is here, though fewer than the memento recorded
-        if (_pocos == null || (!_allDataRead && _pocos.Count < memento.Size))
-        {
-            QueryData(memento.Size, ct);
-        }
-        int currentRow = -1;
-        // try to restore the pk as current row
-        if (memento.CurrentPK != null)
-        {
-            Func<TGridItem, object> keyFn = GetItemKeyFn();
-            bool found = false;
-            int idx = 0;
-            foreach (TGridItem item in _pocos!)
-            {
-                object otherPK = keyFn.Invoke(item);
-                if (Object.Equals(memento.CurrentPK, otherPK))
-                {
-                    currentRow = idx;
-                    found = true;
-                    break;
-                }
-                idx++;
-            }
-            if (!found && AlwaysRestoreCurrentPK && !_allDataRead && KeyIsInQuery(memento.CurrentPK, ct))
-            {
-                if (logger.IsEnabled(LogLevel.Debug))
-                    logger.LogDebug("Querying more data to reposition the PK: {pk}", memento.CurrentPK);
-                bool sortsInMemory = SortsInMemory();
-                while (!found && !_allDataRead)
-                {
-                    QueryData(MinRowsToRead, ct);
-                    // an in-memory sort re-sorts the whole list on every fetch: the new rows can be anywhere
-                    for (idx = sortsInMemory ? 0 : idx; !found && idx < _pocos.Count; idx++)
-                    {
-                        TGridItem item = _pocos[idx];
-                        object otherPK = keyFn.Invoke(item);
-                        if (Object.Equals(memento.CurrentPK, otherPK))
-                        {
-                            currentRow = idx;
-                            found = true;
-                        }
-                    }
-                }
-            }
-        }
-        if (currentRow < 0)
-            currentRow = memento.CurrentRow;
-        if (currentRow < 0)
-            return;
-        currentRow = Math.Min(currentRow, _pocos!.Count - 1);
-        _currentRow = currentRow;
-    }
+    protected void SyncImpl(CancellationToken ct = default) => SyncRows(ct);
 
     /// <summary>
     /// What a read asks of the database, as <see cref="CompleteQueryable"/> receives it. An override passes it on to the base one
@@ -439,7 +158,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         /// <summary>Every row, with no <c>Skip</c> or <c>Take</c>.</summary>
         public required bool ReadAll { get; init; }
 
-        /// <summary>The first row of the page, its <c>Skip</c>; not used with <see cref="ReadAll"/>, nor with <see cref="From"/>.</summary>
+        /// <summary>The first row of the page, its <c>Skip</c>; not used with <see cref="APagedGridModel{TGridItem}.ReadAll"/>, nor with <see cref="From"/>.</summary>
         public required int RowIndex { get; init; }
 
         /// <summary>
@@ -449,7 +168,10 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         /// </summary>
         public IReadOnlyList<object?>? From { get; init; }
 
-        /// <summary>How many rows the page asks for, its <c>Take</c>; not used with <see cref="ReadAll"/>.</summary>
+        // The page's rest, once the values from From on have ended: the first rows with a null there
+        internal bool OnlyNulls { get; init; }
+
+        /// <summary>How many rows the page asks for, its <c>Take</c>; not used with <see cref="APagedGridModel{TGridItem}.ReadAll"/>.</summary>
         public required int RequestedCount { get; init; }
 
         /// <summary>The filters by column name; <see cref="FilterQueryable"/> adds those the database applies.</summary>
@@ -472,7 +194,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     {
         (bool readAll, int rowIndex, int requestedCount) = (request.ReadAll, request.RowIndex, request.RequestedCount);
         IReadOnlyList<SortedColumn> keys = request.SortedColumns;
-        int inDatabase = KeysSortedInDatabase(keys);
+        int inDatabase = KeysSortedInSource(keys);
         // read from the query as it comes, before the key completes its order
         KeysetOrder<TGridItem>? keyset = !readAll && request.From is { } from && KeysetOrderOf(dbContext, query, keys) is { } order
             && order.Takes(from) ? order : null;
@@ -489,7 +211,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         }
         query = FilterQueryable(dbContext, query, request.FilterDefs);
         if (keyset != null)
-            query = query.Where(keyset.From(request.From!));
+            query = query.Where(request.OnlyNulls ? keyset.Nulls() : keyset.From(request.From!));
         if (inDatabase > 0)
         {
             if (logger.IsEnabled(LogLevel.Debug))
@@ -502,7 +224,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             int count = Math.Min(requestedCount, int.MaxValue - rowIndex);
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Requested: {requestedCount} really fetching: {count}", requestedCount, count);
-            query = keyset != null ? query.Take(Math.Min(count, int.MaxValue - 1) + 1) : query.Skip(rowIndex).Take(count);
+            query = keyset == null ? query.Skip(rowIndex).Take(count)
+                : query.Take(request.OnlyNulls ? count : Math.Min(count, int.MaxValue - 1) + 1);
             // SQL Server keeps one plan for each statement text, and the one it makes for a long read, which scans and sorts the
             // table, is slow for a page: the tag gives long reads a text, and so a plan, of their own. A search reads up to 4 windows
             if (count > 5L * MinRowsToRead)
@@ -515,9 +238,10 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     // order, if it has one, then the key in the first key's direction; null when the read pages by offset
     private KeysetOrder<TGridItem>? KeysetOrderOf(TDbContext dbContext, IQueryable<TGridItem> query, IReadOnlyList<SortedColumn> keys)
     {
-        if (!KeysetPaging || ReadAll || !OrdersNullsFirst(dbContext))
+        DatabaseTraits database = DatabaseTraits.Of(dbContext);
+        if (!KeysetPaging || ReadAll || database.NullsLast is not { } nullsLast)
             return null;
-        int inDatabase = KeysSortedInDatabase(keys);
+        int inDatabase = KeysSortedInSource(keys);
         IEnumerable<(LambdaExpression?, Func<TGridItem, object?>, bool)> columns;
         bool asc = inDatabase == 0 || keys[0].Asc;
         if (inDatabase > 0)
@@ -544,12 +268,8 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
             columns = [];
         IEnumerable<(LambdaExpression?, Func<TGridItem, object?>, bool)> key = ItemKey.Parts.Select((part, i) =>
             (KeysetOrder<TGridItem>.KeyMember(part), (Func<TGridItem, object?>)ItemKey.PartFns[i], asc));
-        return KeysetOrder<TGridItem>.Of(columns.Concat(key));
+        return KeysetOrder<TGridItem>.Of(columns.Concat(key), nullsLast, database.SeeksNullsApart);
     }
-
-    // The providers whose order puts nulls first going up, as the keyset comparison takes them
-    private static bool OrdersNullsFirst(TDbContext dbContext) =>
-        dbContext.Database.ProviderName is "Microsoft.EntityFrameworkCore.SqlServer" or "Microsoft.EntityFrameworkCore.Sqlite";
 
     /// <summary>
     /// Adds the filters the database applies. The paged query and a single-row reload both go through it, so an override that
@@ -558,7 +278,7 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     protected virtual IQueryable<TGridItem> FilterQueryable(TDbContext dbContext, IQueryable<TGridItem> query,
         IReadOnlyDictionary<string, AFilterDef> filterDefs)
     {
-        if (PushedDownFilter(filterDefs) is { } combined)
+        if (PushedDownFilter(filterDefs, dbContext, query) is { } combined)
         {
             if (logger.IsEnabled(LogLevel.Debug))
                 logger.LogDebug("Adding where condition: {combined}", combined);   // not the query: a logger that enumerates its arguments would run it
@@ -567,8 +287,10 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         return query;
     }
 
-    // The filters the database applies, null if none; the others are applied in memory
-    private Expression<Func<TGridItem, bool>>? PushedDownFilter(IReadOnlyDictionary<string, AFilterDef> filterDefs)
+    // The filters the database applies, null if none, their values as its columns take them when the query is given; the
+    // others are applied in memory
+    private Expression<Func<TGridItem, bool>>? PushedDownFilter(IReadOnlyDictionary<string, AFilterDef> filterDefs,
+        TDbContext? dbContext = null, IQueryable<TGridItem>? query = null)
     {
         List<Expression<Func<TGridItem, bool>>> efPreds = new(filterDefs.Count);
         foreach (var en in filterDefs)
@@ -592,195 +314,142 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
                 continue;
             }
             var predicate = fdef.CreatePredicate<TGridItem>(cinfo.PropertyExpression.RequireNotNull());
+            if (dbContext != null && query != null)
+            {
+                predicate = UtcDates.For(dbContext, query, cinfo.PropertyExpression!, predicate);
+                predicate = FloatsAsDoubles.For(dbContext, query, cinfo.PropertyExpression!, predicate);
+                predicate = NaNOverNumbers.For(dbContext, query, cinfo.PropertyExpression!, fdef, predicate);
+            }
             efPreds.Add(predicate);
         }
         return efPreds.Count > 0 ? ExprUtils.CombineExpressions<TGridItem, bool>(efPreds, (e1, e2) => Expression.AndAlso(e1, e2)) : null;
     }
 
-    /// <summary>
-    /// Whether the key can be in the filtered query at all: false spares the walk to the end of the table that a key the filter
-    /// excludes would cause. The database answers for the filters it applies; a key it admits may still be excluded by one
-    /// applied in memory, and then the walk runs.
-    /// </summary>
-    private bool KeyIsInQuery(object pk, CancellationToken ct) => AsyncHelper.RunSync(() => KeyIsInQueryAsync(pk, ct));
-
-    private async Task<bool> KeyIsInQueryAsync(object pk, CancellationToken ct)
+    private protected override async Task<bool> KeyIsInSourceAsync(object pk, CancellationToken ct)
     {
         await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
         IQueryable<TGridItem> query = CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null),
-            new ReadRequest { ReadAll = true, RowIndex = 0, RequestedCount = 0, FilterDefs = _filtersDefs.Definitions });
+            new ReadRequest { ReadAll = true, RowIndex = 0, RequestedCount = 0, FilterDefs = GetFilters() });
         bool res = await query.Where(CreateKeyPredicate(ItemKeyExpr, pk)).AnyAsync(ct);
         if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Executed KeyIsInQueryAsync for key: {pk} result: {res}", pk, res);
+            logger.LogDebug("Executed KeyIsInSourceAsync for key: {pk} result: {res}", pk, res);
         return res;
     }
 
     /// <summary>Blocks on <see cref="QueryDataAsync"/>.</summary>
-    protected void QueryData(int requestedCount, CancellationToken ct = default)
+    protected void QueryData(int requestedCount, CancellationToken ct = default) => ReadRows(requestedCount, ct);
+
+    /// <summary>Reads at least <paramref name="requestedCount"/> rows, never fewer than <see cref="APagedGridModel{TGridItem}.MinRowsToRead"/>: the first ones on a new query, else those after the rows read.</summary>
+    protected ValueTask QueryDataAsync(int requestedCount, CancellationToken ct) => ReadRowsAsync(requestedCount, ct);
+
+    private protected override void QueryStarts()
     {
-        AsyncHelper.RunSync(() => QueryDataAsync(requestedCount, ct).AsTask());
+        _lastRead = null;
+        _keysetRefused = false;
     }
 
-    /// <summary>Reads at least <paramref name="requestedCount"/> rows, never fewer than <see cref="MinRowsToRead"/>: the first ones on a new query, else those after the rows read.</summary>
-    protected async ValueTask QueryDataAsync(int requestedCount, CancellationToken ct)
+    private protected override async ValueTask<SourceRead> OpenReadAsync(CancellationToken ct)
     {
-        ObjectDisposedException.ThrowIf(_disposed, this);
-        if (AllDataRead())
-            return;
-        ++_version;
-        int count = Math.Max(requestedCount, MinRowsToRead);
-        if (_pocos == null || ReadAll)
+        TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
+        _nullsLast = DatabaseTraits.Of(dbContext).NullsLast ?? false;
+        _nanOverNumbers = DatabaseTraits.Of(dbContext).StoresNaN;
+        return new QueryRead(this, dbContext);
+    }
+
+    // One context for the whole read: RefineItemAsync gets it too
+    private sealed class QueryRead(EFDataGridModel<TDbContext, TGridItem> model, TDbContext dbContext) : SourceRead
+    {
+        private KeysetOrder<TGridItem>? _keyset;
+        private bool _started;
+        private (object?[] Values, object Key)? _rowRead;
+
+        internal override Func<Task<List<TGridItem>>> Pass(int rowIndex, int count, Action throwIfOvertaken, CancellationToken ct)
         {
-            _filtersDefs.Sync();   // on a fresh query only: the pages appended later are counted under the same filters
-            _notInMemFilteredPocosCount = 0;
-            _lastRead = null;
-            _keysetRefused = false;
-            _pocos?.Clear();   // a ReadAll query reads every row again
-        }
-        object? currentKey = CurrentKeyUnderASortInMemory();
-        _unsortedInMemory = true;   // until the sort at the end: a read that fails keeps the rows it added, unsorted
-        int rowIndex = _notInMemFilteredPocosCount;
-        int fetchCount = 1;
-        int added = 0;
-        int reloads = ++_reloads;   // a read appends from the offset it started at: one that overtakes it ends it
-        await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
-        KeysetOrder<TGridItem>? keyset = KeysetPaging && !ReadAll && !_keysetRefused ? KeysetOrderOf(dbContext, BaseQueryFn.Invoke(dbContext, null), _sort) : null;
-        while (true)
-        {
-            ct.ThrowIfCancellationRequested();
-            ThrowIfOvertaken();
-            (object?[] Values, object Key)? lastRead = keyset != null ? _lastRead : null;
+            if (!_started && model.KeysetPaging && !model.ReadAll && !model._keysetRefused)
+                _keyset = model.KeysetOrderOf(dbContext, model.BaseQueryFn.Invoke(dbContext, null), model.GetSortedColumns());
+            _started = true;
+            (object?[] Values, object Key)? lastRead = _keyset != null ? model._lastRead : null;
             IQueryable<TGridItem> query = Query(lastRead?.Values);
             // An override ordered the query again: the rows from the last one read on are not the next page in its order
-            if (keyset != null && !ItemKey.IsOrderedLastByTheKey(query.Expression))
+            if (_keyset != null && !model.ItemKey.IsOrderedLastByTheKey(query.Expression))
             {
                 RefuseKeyset("CompleteQueryable or RefineQueryBeforeExec ordered the query again. Order the base query instead");
                 lastRead = null;
                 query = Query(null);
             }
-            // The size is a capacity hint only
-            if (_pocos == null)
+            return async () =>
             {
-                ISortableList<TGridItem> pocos = (await CreateItemsListAsync(Math.Min(count, MinRowsToRead))).RequireNotNull();
-                if (reloads != _reloads)
-                    (pocos as IDisposable)?.Dispose();
-                ThrowIfOvertaken();
-                _pocos = pocos;
-            }
-            InMemoryFilter<TGridItem> memFilter = new(this, true, _filtersDefs.Definitions);
-            int read = 0;
-            int filtered = 0;
-            List<TGridItem> rows = await query.ToListAsync(ct);  // No .AsAsyncEnumerable() otherwise we may get an exception in RefineItemAsync()
-            if (lastRead is { } last)
-            {
-                // The last row read comes first, or its values do not say where the database has it, and the page is not the next one
-                if (rows.Count > 0 && Equals(ItemKey.KeyFn(rows[0]), last.Key))
-                    rows.RemoveAt(0);
-                else if (await KeyIsInQueryAsync(last.Key, ct))   // else deleted, or out of the filter: the page starts right after it
+                List<TGridItem> rows = await query.ToListAsync(ct);  // No .AsAsyncEnumerable() otherwise we may get an exception in RefineItemAsync()
+                if (lastRead is { } last)
                 {
-                    ThrowIfOvertaken();
-                    RefuseKeyset("the last row read does not come back by its own values, as when a column's type in the EF model is not the database's, the row carries another value than the one ordered by, or another user moved it");
-                    rows = await Query(null).ToListAsync(ct);
+                    // The last row read comes first, or its values do not say where the database has it, and the page is not the next one
+                    if (rows.Count > 0 && Equals(model.ItemKey.KeyFn(rows[0]), last.Key))
+                        rows.RemoveAt(0);
+                    else if (await model.KeyIsInSourceAsync(last.Key, ct))   // else deleted, or out of the filter: the page starts right after it
+                    {
+                        throwIfOvertaken();
+                        RefuseKeyset("the last row read does not come back by its own values, as when a column's type in the EF model is not the database's, the row carries another value than the one ordered by, or another user moved it");
+                        rows = await Query(null).ToListAsync(ct);
+                    }
+                    if (_keyset != null && rows.Count < count && _keyset.NullsFollow(last.Values))
+                        rows.AddRange(await Query(last.Values, count - rows.Count).ToListAsync(ct));
                 }
-            }
-            foreach (var item in rows)
+                return rows;
+            };
+
+            IQueryable<TGridItem> Query(IReadOnlyList<object?>? from, int? nulls = null) => model.CompleteQueryable(dbContext, model.BaseQueryFn.Invoke(dbContext, null), new ReadRequest
             {
-                ct.ThrowIfCancellationRequested();
-                ++read;
-                (object?[], object)? itemRead = keyset != null ? (keyset.ValuesOf(item), ItemKey.KeyFn(item)) : null;   // before RefineItemAsync, which may trim the row
-                var nitem1 = await RefineItemAsync(dbContext, item, RefineItemPhase.BeforeFiltering, ct);
-                ThrowIfOvertaken();
-                if (memFilter.Includes(nitem1) || ShownDespiteTheFilter(nitem1))
-                {
-                    ++filtered;
-                    var nitem2 = await RefineItemAsync(dbContext, nitem1, RefineItemPhase.AfterFiltering, ct);
-                    ThrowIfOvertaken();
-                    _pocos.Add(nitem2);
-                }
-                _notInMemFilteredPocosCount++;
-                _lastRead = itemRead;
-            }
-            ThrowIfOvertaken();
-            _allDataRead = ReadAll || read < count;
-            if (_allDataRead && _currentRow >= _pocos.Count)
-                _currentRow = _pocos.Count - 1;
-            rowIndex += read;
-            added += filtered;
-            if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Fetched: {read} filtered: {filtered} total: {total}", read, filtered, _pocos.Count);
-            // Exit on the rows added over all the passes, not on this pass alone: an in-memory filter that drops a few rows
-            // per window would otherwise never let a single pass reach requestedCount and the loop would read on and on.
-            if (_allDataRead || added >= requestedCount)
+                ReadAll = model.ReadAll, RowIndex = rowIndex, RequestedCount = nulls ?? count, FilterDefs = model.GetFilters(),
+                SortedColumns = model.GetSortedColumns(), From = from, OnlyNulls = nulls != null,
+            });
+
+            void RefuseKeyset(string reason)
             {
-                break;
+                _keyset = null;
+                model._keysetRefused = true;
+                if (!model._keysetRefusedLogged)
+                    logger.LogWarning("Paging by offset, not by keyset: {reason}", reason);
+                model._keysetRefusedLogged = true;
             }
-            fetchCount++;
-            if (fetchCount >= 100 && fetchCount >= requestedCount)
-                logger.LogError("Too many fetches, filter data on the db side, {fetchCount}", fetchCount);
-            else if (fetchCount >= 50)  // heuristic
-                logger.LogWarning("Too many fetches, filter data on the db side, {fetchCount}", fetchCount);
-            else if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Fetching again {fetchCount}", fetchCount);
-        }
-        SortInMemoryFollowing(currentKey);
-
-        IQueryable<TGridItem> Query(IReadOnlyList<object?>? from) => CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null), new ReadRequest
-        {
-            ReadAll = ReadAll, RowIndex = rowIndex, RequestedCount = count, FilterDefs = _filtersDefs.Definitions,
-            SortedColumns = _sort, From = from,
-        });
-
-        void RefuseKeyset(string reason)
-        {
-            keyset = null;
-            _keysetRefused = true;
-            if (!_keysetRefusedLogged)
-                logger.LogWarning("Paging by offset, not by keyset: {reason}", reason);
-            _keysetRefusedLogged = true;
         }
 
-        // A ForceReload, a Dispose or another read during an await: the list, the offset and the current row now belong to another read
-        void ThrowIfOvertaken()
-        {
-            if (reloads != _reloads)
-                throw new OperationCanceledException("The model was reloaded or read on while this read was in flight");
-        }
+        internal override void RowRead(TGridItem item) => _rowRead = _keyset != null ? (_keyset.ValuesOf(item), model.ItemKey.KeyFn(item)) : null;
+
+        internal override void RowCounted() => model._lastRead = _rowRead;
+
+        internal override ValueTask<TGridItem> RefineAsync(TGridItem item, bool afterFiltering, CancellationToken ct) =>
+            model.RefineItemAsync(dbContext, item, afterFiltering ? RefineItemPhase.AfterFiltering : RefineItemPhase.BeforeFiltering, ct);
+
+        public override ValueTask DisposeAsync() => dbContext.DisposeAsync();
     }
 
-    // An in-memory sort moves the rows read so far: the current row, if one of them, follows its key
-    private object? CurrentKeyUnderASortInMemory() =>
-        SortsInMemory() && _currentRow >= 0 && _currentRow < (_pocos?.Count ?? 0) ? ItemKey.KeyFn(_pocos![_currentRow]) : null;
+    private protected override bool SourceNullsLast => _nullsLast;
 
-    private void SortInMemoryFollowing(object? currentKey)
+    private protected override IComparer<object>? ComparerInSourceOrder(int colIdx)
     {
-        ISortableList<TGridItem> pocos = _pocos!;
-        SortInMemory(pocos);
-        if (currentKey != null && Equals(ItemKey.KeyFn(pocos[_currentRow]), currentKey))
-            return;   // it did not move
-        for (int i = 0; currentKey != null && i < pocos.Count; i++)
+        IComparer<object>? comparer = GetComparerForColumn(colIdx);
+        if (_nanOverNumbers)
+            return NaNOrder.OverNumbers(GetColumn(colIdx).GetValueType(), comparer);
+        return PocoColumnComparer.IsDefaultForText(comparer) && _sortedByWord.GetValueOrDefault(GetColumnName(colIdx)) ? WordSort.Comparer(comparer!) : comparer;
+    }
+
+    // Asks how the database sorts the text columns among the keys
+    private protected override async ValueTask AskSourceOrderAsync(IEnumerable<SortedColumn> keys, CancellationToken ct)
+    {
+        List<(string Name, Expression<Func<TGridItem, object?>> Column)> columns = [.. keys
+            .Where(k => !_sortedByWord.ContainsKey(k.Name) && PocoColumnComparer.IsDefaultForText(GetComparerForColumn(GetColumnIndex(k.Name))))
+            .Select(k => (k.Name, GetColumnInfo(GetColumnIndex(k.Name)).PropertyExpression!))];
+        if (columns.Count == 0)
+            return;
+        await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
+        foreach (var (name, column) in columns)
         {
-            if (Equals(ItemKey.KeyFn(pocos[i]), currentKey))
-            {
-                _currentRow = i;
-                break;
-            }
+            if (!DatabaseTraits.Of(dbContext).MaySortTextByWord)
+                _sortedByWord[name] = false;
+            else if (await WordSort.IsUsedAsync(BaseQueryFn.Invoke(dbContext, null), column, ct) is { } byWord)
+                _sortedByWord[name] = byWord;
         }
     }
-
-    // The leading keys the database sorts, up to the first it cannot; memory sorts by every key, which moves rows only among
-    // those the database leaves equal on these
-    private int KeysSortedInDatabase(IReadOnlyList<SortedColumn> keys)
-    {
-        int count = 0;
-        while (count < keys.Count && GetColumnInfo(GetColumnIndex(keys[count].Name)).QueryPushDownEnabled)
-            count++;
-        // Under ReadAll memory sorts every row by every key: the database's order would only make a reload read them all again
-        return ReadAll && count < keys.Count ? 0 : count;
-    }
-
-    private bool SortsInMemory() => KeysSortedInDatabase(_sort) < _sort.Count;
-
-    private bool SortsFirstKeyInMemory() => _sort.Count > 0 && KeysSortedInDatabase(_sort) == 0;
 
     /// <summary>
     /// Sorts the specified list of items in memory by every sort key, then the key, when the database does not sort them all.
@@ -788,443 +457,63 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
     /// <remarks>Over rows the database ordered by the leading keys it sorts, only rows equal on those move. The operation
     /// modifies the input list directly.</remarks>
     /// <param name="pocos">The list of items to be sorted in place. Must not be null.</param>
-    protected void SortInMemory(ISortableList<TGridItem> pocos)
-    {
-        _unsortedInMemory = false;
-        if (SortsInMemory())
-        {
-            if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Sorting data in memory: {colNames}", string.Join(", ", _sort.Select(k => k.Name)));
-            bool asc = _sort[0].Asc;   // the key follows the first key's direction, as in the query
-            IComparer<TGridItem> comparer =
-                Comparers.Combo(SortKeys.Comparer(this, _sort, GetComparerForColumn), Comparer<TGridItem>.Create((gi1, gi2) =>
-                {
-                    int res = ItemKey.Compare(gi1, gi2);
-                    return asc ? res : -Math.Sign(res);   // -int.MinValue is int.MinValue
-                }));
-            pocos.Sort(comparer);
-        }
-    }
+    protected void SortInMemory(ISortableList<TGridItem> pocos) => SortRows(pocos);
 
-    /// <summary>The list the rows read are kept in: <see cref="CreateItemsListFn"/>'s, else a <see cref="SortableList{T}"/> under <see cref="ReadAll"/> and an <see cref="OnDiskChunkedList{T}"/> otherwise.</summary>
-    protected async ValueTask<ISortableList<TGridItem>> CreateItemsListAsync(int size)
-    {
-        if (CreateItemsListFn != null)
-            return await CreateItemsListFn.Invoke(size);
-        ISortableList<TGridItem> res;
-        if (ReadAll)
-        {
-            res = new SortableList<TGridItem>(size);
-        }
-        else
-        {
-            int chunksInMemory = Math.Max(OnDiskChunkedList.MinChunksInMemory, 32);   // the budget data-models.md states
-            int chunkSize = Math.Max(OnDiskChunkedList.MinChunkSize, MinRowsToRead);
-            logger.LogDebug("Using OnDiskChunkedList chunksInMemory: {chunksInMemory} ; chunkSize: {chunkSize}", chunksInMemory, chunkSize);
-            res = new OnDiskChunkedList<TGridItem>(chunksInMemory, chunkSize, SpillDirectory);
-        }
-        return res;
-    }
+    private protected override int CompareKeys(TGridItem item1, TGridItem item2) => ItemKey.Compare(item1, item2);
 
-    /// <summary>
-    /// Used for in memory local sorting.
-    /// </summary>
-    protected virtual IComparer<object>? GetComparerForColumn(int columnIdx)
-    {
-        return PocoColumnComparer.GetComparerForColumn(GetColumn(columnIdx));
-    }
+    /// <summary>The list the rows read are kept in: <see cref="APagedGridModel{TGridItem}.CreateItemsListFn"/>'s, else a <see cref="SortableList{T}"/> under <see cref="APagedGridModel{TGridItem}.ReadAll"/> and an <see cref="OnDiskChunkedList{T}"/> otherwise.</summary>
+    protected ValueTask<ISortableList<TGridItem>> CreateItemsListAsync(int size) => NewRowsListAsync(size);
 
-    // Also for a column sorted in the database: the search on the sorted column compares in memory
-    /// <inheritdoc/>
-    protected override void ValidateStoredColumn(int columnIndex)
-    {
-        if (GetColumn(columnIndex).IsSortable())
-            PocoColumnComparer.CheckCanSort(GetColumnName(columnIndex), GetColumn(columnIndex).GetValueType(), GetComparerForColumn(columnIndex));
-    }
+    /// <summary>The rows read so far, without the sync <see cref="APagedGridModel{TGridItem}.GetCurrentRowCount"/> runs first; a subclass counts here the rows it adds.</summary>
+    protected virtual int GetCurrentRowCountNoSync() => base.RowsReadNoSync();
 
-    /// <inheritdoc/>
-    public override void SetCurrentRow(int rowIndex)
-    {
-        SyncImpl();
-        if (rowIndex == _currentRow)
-            return;
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        int rowCount = GetRowCount();
-        if (rowIndex < -1 || rowIndex >= rowCount)
-            throw new ArgumentOutOfRangeException(nameof(rowIndex), $"Row index {rowIndex} out of range: {rowCount}");
-        _currentRow = rowIndex;
-        FireModelChanged(GridModelChangeType.Other);
-    }
+    private protected sealed override int RowsReadNoSync() => GetCurrentRowCountNoSync();
 
-    /// <inheritdoc/>
-    public override int GetCurrentRow()
-    {
-        SyncImpl();
-        return _currentRow;
-    }
+    /// <summary>The row count once every row is read, <see cref="int.MaxValue"/> before, without the sync <see cref="APagedGridModel{TGridItem}.GetRowCount"/> runs first.</summary>
+    protected virtual int GetRowCountNoSync() => base.RowsNoSync();
 
-    /// <inheritdoc/>
-    public override TGridItem? GetCurrentItem()
-    {
-        int idx = GetCurrentRow();
-        if (idx < 0)
-            return default;
-        if (idx >= GetCurrentRowCount() && idx < GetRowCount())
-        {
-            // Past the loaded rows: a paged model whose total is still unknown accepts any current row. Fetching up to it
-            // either loads it or finds the end, and finding the end clamps the current row, so re-read it.
-            FetchPocos(idx, 1);
-            idx = GetCurrentRow();
-            if (idx < 0 || idx >= GetCurrentRowCount())
-                return default;
-        }
-        return GetItem(idx);
-    }
+    private protected sealed override int RowsNoSync() => GetRowCountNoSync();
 
-    /// <inheritdoc/>
-    public override TGridItem GetItem(int rowIndex)
+    // The rows the database puts before the value on the key, under the filters it applies; null where that is not the count of
+    // rows to read: a filter applied in memory, a value the comparison cannot take
+    private protected override async ValueTask<int?> RowsBeforeAsync(SortedColumn key, object? value, CancellationToken ct)
     {
-        SyncImpl();
-        if (MustBeFetched(rowIndex))
-        {
-            if (FetchPocos(rowIndex, 1) < 1)
-            {
-                throw new ArgumentOutOfRangeException(nameof(rowIndex), $"rowIndex: {rowIndex} size: {_pocos?.Count}");
-            }
-        }
-        return _pocos![rowIndex];
-    }
-
-    /// <inheritdoc/>
-    public override sealed int GetCurrentRowCount()
-    {
-        SyncImpl();
-        return GetCurrentRowCountNoSync();
-    }
-
-    /// <summary>The rows read so far, without the sync <see cref="GetCurrentRowCount"/> runs first; a subclass counts here the rows it adds.</summary>
-    protected virtual int GetCurrentRowCountNoSync()
-    {
-        return _pocos?.Count ?? 0;
-    }
-
-    /// <inheritdoc/>
-    public override sealed int GetRowCount()
-    {
-        SyncImpl();
-        return GetRowCountNoSync();
-    }
-
-    /// <summary>The row count once every row is read, <see cref="int.MaxValue"/> before, without the sync <see cref="GetRowCount"/> runs first.</summary>
-    protected virtual int GetRowCountNoSync()
-    {
-        return _pocos == null || !_allDataRead ? int.MaxValue : _pocos.Count;
-    }
-
-    /// <inheritdoc/>
-    public bool IsFilterable()
-    {
-        return true;
-    }
-
-    /// <inheritdoc/>
-    public void ApplyFilters(IEnumerable<KeyValuePair<string, AFilterDef>> filters)
-    {
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        var checkedFilters = CheckFilterColumns(filters);
-        _memento ??= CreateRestorePoint();   // under the current filters
-        _filtersDefs.Clear();
-        foreach (var entry in checkedFilters)
-        {
-            _filtersDefs.Add(entry.Key, entry.Value.Clone());
-        }
-        ForceReload(true);
-    }
-
-    /// <summary>
-    /// Like <see cref="DataGridModel{TGridItem}.RemoveColumn"/>: a sort or a filter on the removed column would otherwise
-    /// be composed into the next query and fail there.
-    /// </summary>
-    public override IColumn<TGridItem>? RemoveColumn(string columnName)
-    {
-        bool sorted = _sort.Any(k => k.Name == columnName);
-        bool changed = sorted || _filtersDefs.Definitions.ContainsKey(columnName);
-        if (changed && IsCurrentRowFrozen())
-            // before anything changes: ForceReload would refuse it anyway
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (changed)
-            _memento ??= CreateRestorePoint();   // while the column can still be queried
-        IColumn<TGridItem>? res = base.RemoveColumn(columnName);
-        if (res == null)
+        if (!new InMemoryFilter<TGridItem>(this, true, GetFilters()).IsVoid())
             return null;
-        if (sorted)
-            _sort = [.. _sort.Where(k => k.Name != columnName)];
-        _filtersDefs.Remove(columnName);
-        if (changed)
-            ForceReload(true);
-        return res;
-    }
-
-    /// <inheritdoc/>
-    public IReadOnlyDictionary<string, AFilterDef> GetFilters()
-    {
-        return _filtersDefs.Definitions;
-    }
-
-    /// <inheritdoc/>
-    public bool IsFiltered()
-    {
-        return _filtersDefs.IsFiltered();
-    }
-
-    /// <inheritdoc/>
-    public bool IsSortable()
-    {
-        return true;
-    }
-
-    /// <inheritdoc/>
-    public void SetSortedColumn(string? columnName, bool ascending)
-    {
-        SetSortedColumns(columnName == null ? [] : [new(columnName, ascending)]);
-    }
-
-    /// <inheritdoc/>
-    public IReadOnlyList<SortedColumn> GetSortedColumns() => _sort;
-
-    /// <inheritdoc/>
-    /// <remarks>Paged, the database sorts the leading <c>EFProperty</c> columns, up to the first that is not, over the whole
-    /// table, and the rest are sorted in memory, among the rows read; under <see cref="ReadAll"/> one that is not sorts them
-    /// all in memory.</remarks>
-    public void SetSortedColumns(IEnumerable<SortedColumn> columns)
-    {
-        IReadOnlyList<SortedColumn> keys = [.. columns];
-        if (keys.SequenceEqual(_sort))
-            return;
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        keys = SortKeys.Checked(this, keys, GetComparerForColumn);
-        _memento ??= CreateRestorePoint();   // under the current order: it may have to fetch the current row
-        _sort = keys;
-        if (!ReadAll && SortsInMemory())
-            logger.LogWarning("Sorting {colNames} in memory: only the rows read so far are sorted by them, and they are sorted again as more are read. Give each sorted column an EFProperty expression, or set ReadAll", string.Join(", ", keys.Skip(KeysSortedInDatabase(keys)).Select(k => k.Name)));
-        ForceReload(true);
-    }
-
-    /// <inheritdoc/>
-    public bool IsMultiSortable() => true;
-
-    /// <inheritdoc/>
-    /// <remarks>A key after those the database sorts, until the last row is read; never under <see cref="ReadAll"/>.</remarks>
-    /// <exception cref="ArgumentException">A key names no column of the model.</exception>
-    public bool IsSortedAmongRowsRead(IReadOnlyList<SortedColumn> keys, string columnName)
-    {
-        foreach (SortedColumn key in keys)
-        {
-            if (GetColumnIndex(key.Name) < 0)
-                throw new ArgumentException($"Column not found: {key.Name}", nameof(keys));
-        }
-        if (ReadAll || _allDataRead)
-            return false;
-        int pos = keys.ToList().FindIndex(k => k.Name == columnName);
-        return pos >= 0 && pos >= KeysSortedInDatabase(keys);
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask<int> SearchOnSortedColumnAsync(object? value, CancellationToken ct = default)
-    {
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (_sort.Count == 0)
-            throw new InvalidOperationException($"No sorted column");
-        SyncImpl(ct);
-        if (_unsortedInMemory && SortsInMemory())
-        {
-            SortInMemoryFollowing(CurrentKeyUnderASortInMemory());
-            ++_version;
-        }
-        // on the first key: the rows are in its order whatever the later keys
-        int colIdx = GetColumnIndex(_sort[0].Name);
-        bool asc = _sort[0].Asc;
-        var comparator = GetComparerForColumn(colIdx);
-        double multiplier = 1.0;
-        bool counted = false;
-        while (true)
-        {
-            var data = GetDataView();
-            int res = PocoColumnComparer.BinarySearch(data, this, colIdx, value, asc, comparator);
-            // ~res is the insertion point: before a loaded row means final; a first key sorted in memory covers only the rows read
-            if (res >= 0 || ~res < data.Count || _allDataRead || SortsFirstKeyInMemory())
-                return res;
-            // Beyond the rows read: one read up to the first row the database puts at or after the value, where reading on would
-            // take a query per window. Memory compares again, so a value it places further on reads on from there.
-            if (!counted && await RowsBeforeAsync(_sort[0], value, ct) is { } before && before >= _notInMemFilteredPocosCount)
-            {
-                counted = true;
-                await FetchPocosAsync(data.Count, before + 1 - _notInMemFilteredPocosCount, ct);
-                continue;
-            }
-            counted = true;
-            if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Fetching rows because of incomplete search {size}. ", data.Count);
-            await FetchPocosAsync(data.Count, (int)(MinRowsToRead * multiplier), ct);
-            if (multiplier < 4)
-                multiplier += 0.5;  // If still not found we progressively load more data
-        }
-    }
-
-    // The rows the database puts before the value on the key, under the filters it applies, nulls counted first going up; null
-    // where that is not the count of rows to read: a filter applied in memory, a value the comparison cannot take. Where nulls
-    // come last the count is off by the nulls, and the search reads that many rows more, or reads on to them
-    private async ValueTask<int?> RowsBeforeAsync(SortedColumn key, object? value, CancellationToken ct)
-    {
-        if (!new InMemoryFilter<TGridItem>(this, true, _filtersDefs.Definitions).IsVoid())
-            return null;
-        if (KeysetOrder<TGridItem>.Before(GetColumnInfo(GetColumnIndex(key.Name)).PropertyExpression!, value, key.Asc) is not { } before)
+        Expression<Func<TGridItem, object?>> column = GetColumnInfo(GetColumnIndex(key.Name)).PropertyExpression!;
+        if (KeysetOrder<TGridItem>.Before(column, value, key.Asc, _nullsLast) is not { } before)
             return null;
         await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
         IQueryable<TGridItem> query = CompleteQueryable(dbContext, BaseQueryFn.Invoke(dbContext, null),
-            new ReadRequest { ReadAll = true, RowIndex = 0, RequestedCount = 0, FilterDefs = _filtersDefs.Definitions });
-        int res = await query.Where(before).CountAsync(ct);
-        if (logger.IsEnabled(LogLevel.Debug))
-            logger.LogDebug("Rows before the value searched: {res}", res);
-        return res;
-    }
-
-    /// <inheritdoc/>
-    public bool CanSearchOnSortedColumn()
-    {
-        return true;
-    }
-
-    /// <inheritdoc/>
-    public async ValueTask<int> ContainsSearchAsync(string columnName, string value, bool forward, int startFrom, CancellationToken ct = default)
-    {
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        int colIdx = GetColumnIndex(columnName);
-        if (colIdx < 0)
-            throw new ArgumentException($"Column not found: {columnName}");
-        SyncImpl(ct);
-        if (!forward && !_allDataRead && startFrom >= GetDataView().Count)   // a backward search from a row not read reads up to its start
-            await FetchPocosAsync(GetDataView().Count, Math.Min(startFrom, int.MaxValue - 1) + 1 - GetDataView().Count, ct);
-        double multiplier = 1.0;
-        while (true)
+            new ReadRequest { ReadAll = true, RowIndex = 0, RequestedCount = 0, FilterDefs = GetFilters() });
+        try
         {
-            var data = GetDataView();
-            int res = PocoColumnComparer.ContainsSearch(data, this, colIdx, value, forward, startFrom);
-            // Rows are loaded from the beginning, so everything before startFrom is already here: a backward miss is final.
-            if (res >= 0 || _allDataRead || !forward)
-                return res;
+            int res = await query.Where(UtcDates.For(dbContext, query, column, before)).CountAsync(ct);
             if (logger.IsEnabled(LogLevel.Debug))
-                logger.LogDebug("Fetching rows because of incomplete search {size}. ", data.Count);
-            if (!SortsInMemory())
-                startFrom = Math.Max(startFrom, data.Count);   // else the rows a fetch adds can land before those searched: scan again from the start
-            await FetchPocosAsync(data.Count, (int)(MinRowsToRead * multiplier), ct);
-            if (multiplier < 4)
-                multiplier += 0.5;  // If still not found we progressively load more data
+                logger.LogDebug("Rows before the value searched: {res}", res);
+            return res;
         }
-    }
-
-    /// <inheritdoc/>
-    public bool CanDoContainsSearch()
-    {
-        return true;
-    }
-
-    /// <inheritdoc/>
-    public virtual void ForceReload(bool restoreCurrentRow)
-    {
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        if (restoreCurrentRow)
+        catch (Exception e) when (e is not (OperationCanceledException or DbException))
         {
-            if (_memento == null)
-                _memento = CreateRestorePoint();
+            return null;   // the host's value converter refuses the text typed: read on, and compare in memory
         }
-        else
-            _memento = null;
-        if (_pocos is IDisposable disposable)
-            disposable.Dispose();
-        _pocos = null;
-        ++_reloads;   // after CreateRestorePoint, whose own fetch must not be cut off
-        _allDataRead = false;
-        _currentRow = -1;
+    }
+
+    /// <inheritdoc/>
+    public override void ForceReload(bool restoreCurrentRow)
+    {
+        base.ForceReload(restoreCurrentRow);
         _baseQueryOrderRead = false;
+        _sortedByWord.Clear();
     }
 
-    /// <inheritdoc/>
-    public virtual ValueTask<bool> ReloadItemAsync(int rowIndex, CancellationToken ct = default) =>
-        ReloadItemAsync(rowIndex, GetItemKeyFn().Invoke(GetItem(rowIndex)), ct);
-
-    /// <summary>
-    /// Reloads the row stored under <paramref name="pk"/> into <paramref name="rowIndex"/>.
-    /// <see cref="ReloadItemAsync(int, CancellationToken)"/> passes the row's own key; a cancelled edit of key members passes
-    /// the key the row had when the edit started. Override this one to hook every reload of a single row.<br/>
-    /// A row the filter the database applies no longer admits leaves the list, as a deleted one does. A row whose value in the
-    /// order the database pages by changed is put in its place by a new query, <see cref="ForceReload"/> restoring the current
-    /// row; if a filter applied in memory now excludes it, it leaves the list first, and the current row goes to the next one.
-    /// </summary>
-    /// <exception cref="OperationCanceledException">A sort, a filter or a reload while the row was read again: the list it was
-    /// read for is gone, and the new one reads the row anew.</exception>
-    protected internal virtual async ValueTask<bool> ReloadItemAsync(int rowIndex, object pk, CancellationToken ct = default)
-    {
-        if (IsCurrentRowFrozen())
-            throw new InvalidOperationException("A pending edit or insert holds the current row");
-        TGridItem item = GetItem(rowIndex);
-        int reloads = ReloadsSoFar();
-        object?[]? orderBefore = await PagingOrderValuesAsync(item, ct);
-        TGridItem? nitem = await QueryItemAsync(item, pk, throughTheFilter: true, ct);
-        ThrowIfReloadOvertaken(reloads);
-        if (nitem == null)
-        {
-            Remove(rowIndex);
-            LeftTheRowsRead();
-            return false;
-        }
-        if (MovedInTheOrder(orderBefore, await PagingOrderValuesAsync(nitem, ct)))
-        {
-            ThrowIfReloadOvertaken(reloads);
-            // The new query drops a row a filter applied in memory excludes, and the restore would read on looking for it
-            bool dropped = !PassesTheMemoryFilters(nitem);
-            if (dropped)
-            {
-                bool lastReadCurrent = rowIndex == _currentRow && rowIndex == _pocos!.Count - 1 && !_allDataRead;
-                Remove(rowIndex);
-                if (lastReadCurrent)   // the next row is not read yet, and a key restore would land on the one before
-                    _memento = new RestorePoint(rowIndex + 1, rowIndex, null);
-            }
-            ForceReload(true);
-            return !dropped;
-        }
-        ThrowIfReloadOvertaken(reloads);
-        Set(rowIndex, nitem);
-        return true;
-    }
-
-    // A ForceReload, a Dispose or a read while a single-row reload awaited: its row index belongs to another list
-    private protected int ReloadsSoFar() => _reloads;
-
-    private protected void ThrowIfReloadOvertaken(int reloads)
-    {
-        if (reloads != _reloads)
-            throw new OperationCanceledException("The model was reloaded or read on while this row was read again");
-    }
-
-    /// <summary>
-    /// The row stored under <paramref name="pk"/>, through the filters the database applies or without them.
-    /// </summary>
-    /// <returns>Null when the query returns no row.</returns>
-    private protected async ValueTask<TGridItem?> QueryItemAsync(TGridItem item, object pk, bool throughTheFilter,
-        CancellationToken ct = default)
+    private protected override async ValueTask<TGridItem?> ReadItemAsync(TGridItem item, object pk, bool throughTheFilter, CancellationToken ct)
     {
         await using TDbContext dbContext = await DbContextFactory.CreateDbContextAsync(ct);
         IQueryable<TGridItem> query = BaseQueryFn.Invoke(dbContext, item);
         query = query.Where(CreateKeyPredicate(ItemKeyExpr, pk));
         if (throughTheFilter)
-            query = FilterQueryable(dbContext, query, _filtersDefs.Definitions);
+            query = FilterQueryable(dbContext, query, GetFilters());
         query = RefineQueryBeforeExec(dbContext, true, query);
         TGridItem? nitem = await query.SingleOrDefaultAsync(ct);
         if (nitem == null)
@@ -1232,45 +521,10 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         return await RefineItemAsync(dbContext, nitem, RefineItemPhase.SingleItemReload, ct);
     }
 
-    private protected bool FiltersInTheDatabase() => PushedDownFilter(_filtersDefs.Definitions) != null;
-
-    private protected bool PassesTheMemoryFilters(TGridItem item) => new InMemoryFilter<TGridItem>(this, true, _filtersDefs.Definitions).Includes(item);
-
-    // A row read, deleted or taken out of the filter the database applies: the rows after it moved up one, and so must the paging offset
-    private protected void LeftTheRowsRead() => _notInMemFilteredPocosCount--;
-
-    // Asked for each row read that a filter applied in memory excludes
-    private protected virtual bool ShownDespiteTheFilter(TGridItem item) => false;
-
-    /// <summary>
-    /// The values the database pages by: the keys it sorts, or else the base query's own order, then the key.
-    /// </summary>
-    /// <returns>null when the base query's order reads more than the row's own members, so that any change may move the row.</returns>
-    private protected async ValueTask<object?[]?> PagingOrderValuesAsync(TGridItem item, CancellationToken ct = default)
-    {
-        List<object?> values = new(_sort.Count + 2);
-        int inDatabase = KeysSortedInDatabase(_sort);
-        if (inDatabase > 0)
-        {
-            foreach (SortedColumn key in _sort.Take(inDatabase))
-                values.Add(GetColumnInfo(GetColumnIndex(key.Name)).Property.GetterFunc(item));
-        }
-        else
-        {
-            if (await BaseQueryOrderAsync(ct) is not { } baseOrder)
-                return null;
-            foreach (Func<TGridItem, object?> getter in baseOrder)
-                values.Add(getter(item));
-        }
-        values.Add(GetItemKeyFn().Invoke(item));
-        return values.ToArray();
-    }
-
-    private protected static bool MovedInTheOrder(object?[]? before, object?[]? after) =>
-        before == null || after == null || !before.SequenceEqual(after);
+    private protected override bool FiltersInTheSource() => PushedDownFilter(GetFilters()) != null;
 
     // Read once until the next ForceReload, which is where a new base query takes effect; the context only builds the expression
-    private async ValueTask<IReadOnlyList<Func<TGridItem, object?>>?> BaseQueryOrderAsync(CancellationToken ct)
+    private protected override async ValueTask<IReadOnlyList<Func<TGridItem, object?>>?> SourceOrderAsync(CancellationToken ct)
     {
         if (!_baseQueryOrderRead)
         {
@@ -1290,20 +544,11 @@ public class EFDataGridModel<TDbContext, TGridItem> : AGridModel<TGridItem>, IDa
         return res;
     }
 
-    void IUpdatableModel<TGridItem>.FireModelChanged(GridModelChangeType changeType)
-    {
-        FireModelChanged(changeType);
-    }
-
     /// <summary>Records how many rows are read and the current row with its key, reading up to the current row first when it lies beyond them.</summary>
     protected internal RestorePoint CreateRestorePoint()
     {
-        if (_pocos != null && _currentRow >= _pocos.Count && !_allDataRead)
-            FetchPocos(_currentRow, 1);   // the current row may lie past the loaded window; its key is what finds it again
-        int size = _pocos == null ? -1 : _pocos.Count;
-        object? currentPK = _currentRow >= 0 && _currentRow < size ? GetItemKeyFn().Invoke(_pocos![_currentRow]) : null;
-        // one row more when every row is read, so that the reload finds the end again
-        return new RestorePoint(_allDataRead && size >= 0 ? size + 1 : size, _currentRow, currentPK);
+        ReadBack point = CreateReadBack();
+        return new RestorePoint(point.Size, point.CurrentRow, point.CurrentPK);
     }
 
     /// <summary>What a reload reads back to and restores.</summary>

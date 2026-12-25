@@ -106,7 +106,8 @@ table.grigliaria ::deep tbody .edited {
     cursor: pointer;
 }
 
-table.grigliaria ::deep tbody .current {
+/* the row only: its marker has the class too, and the row's background would hide it */
+table.grigliaria ::deep tbody > .current {
     background-color: var(--glazor-row-current-bg);
     cursor: pointer;
 }
@@ -367,4 +368,15 @@ div.glazor.grigliaria ::deep .rowViewDlg {
     box-shadow: var(--glazor-popup-shadow);
     border: 1px solid var(--glazor-popup-border);
     border-radius: 4px;
+}
+
+/* the masks in high contrast, as the icons in glazor.css */
+@media (forced-colors: active) {
+    table.grigliaria ::deep .scrollBarUp::before,
+    table.grigliaria ::deep .scrollBarDown::before {
+        background-color: CanvasText;
+    }
+    table.grigliaria ::deep tfoot button[class^="btn"]::before {
+        background-color: ButtonText;
+    }
 }

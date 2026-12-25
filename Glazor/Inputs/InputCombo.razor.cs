@@ -70,15 +70,15 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
     public int MaxItemsShown { get; set; } = 100;
 
     /// <summary>
-    /// Raised with the item when the user chooses one, once the value has changed: for a host that keeps more of the item
-    /// than its value, its text or other fields it fills from it.
+    /// Raised with the item when the user chooses one, once the host has been given its value, also when it refuses it: for a
+    /// host that keeps more of the item than its value, its text or other fields it fills from it.
     /// </summary>
     [Parameter]
     public EventCallback<TItem> OnChosen { get; set; }
 
     /// <summary>
-    /// Raised when the user takes the choice back with the clear button, once the value has changed: for a host that clears
-    /// what it filled from the item. A value the host sets raises nothing.
+    /// Raised when the user takes the choice back with the clear button, once the host has been given no value, also when it
+    /// refuses it: for a host that clears what it filled from the item. A value the host sets raises nothing.
     /// </summary>
     [Parameter]
     public EventCallback OnCleared { get; set; }
@@ -88,6 +88,7 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
     private TItem? _itemOfValue;
     private TValue? _valueOfItem;
     private bool _itemKnown;
+    private (TItem Item, TValue? Value)? _itemBefore;   // the item shown before the user's last change, which the host may refuse
     private IReadOnlyList<TItem>? _itemsSearched;
     private int _countSearched;
     private ElementReference _box;
@@ -135,8 +136,19 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
                 }
             }
         }
+        if (Items == null && _itemBefore is { } before && EqualityComparer<TValue>.Default.Equals(before.Value, Value))
+        {
+            item = before.Item;
+            return true;
+        }
         item = default;
         return false;
+    }
+
+    private void KeepTheItemShown()
+    {
+        if (_itemKnown && EqualityComparer<TValue>.Default.Equals(_valueOfItem, Value))
+            _itemBefore = (_itemOfValue!, Value);
     }
 
     private Task ToggleAsync() => _list.ToggleAsync(InputSupport.IsDisabled(AdditionalAttributes));
@@ -164,6 +176,7 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
             return;
         await _list.CloseAsync();
         TValue? value = ValueFor(item);
+        KeepTheItemShown();
         _itemOfValue = item;
         _valueOfItem = value;
         _itemKnown = true;
@@ -175,6 +188,7 @@ public partial class InputCombo<TItem, TValue> : InputBase<TValue>, IAsyncDispos
     {
         await _list.CloseAsync();
         await _box.FocusAsync();   // the clear button goes with the value: the focus would fall to the page
+        KeepTheItemShown();
         _itemKnown = false;
         _itemOfValue = default;
         _valueOfItem = default;

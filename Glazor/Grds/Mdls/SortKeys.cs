@@ -22,14 +22,15 @@ internal static class SortKeys
         return [.. keys];
     }
 
-    // The keys in order, each deciding the ties of the ones before
-    internal static IComparer<T> Comparer<T>(IGridModel<T> model, IReadOnlyList<SortedColumn> keys, Func<int, IComparer<object>?> comparerFor)
+    // The keys in order, each deciding the ties of the ones before; nullsLast as for ColumnComparer
+    internal static IComparer<T> Comparer<T>(IGridModel<T> model, IReadOnlyList<SortedColumn> keys, Func<int, IComparer<object>?> comparerFor,
+        bool nullsLast = false)
     {
         IComparer<T>? comparer = null;
         foreach (SortedColumn key in keys)
         {
             int colIdx = model.GetColumnIndex(key.Name);
-            ColumnComparer<T> next = new(model, comparerFor(colIdx), key.Asc, colIdx);
+            ColumnComparer<T> next = new(model, comparerFor(colIdx), key.Asc, colIdx, nullsLast);
             comparer = comparer == null ? next : Comparers.Combo(comparer, next);
         }
         return comparer ?? throw new ArgumentException("No sort key", nameof(keys));

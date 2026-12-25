@@ -19,13 +19,14 @@
         <label class="glazor choice @(selected ? "selected" : "") @(disabled ? "disabled" : "")">
             @if (Clearable)
             {
-                <input type="radio" name="@name" checked="@(selected ? ToggledChecked() : null)" disabled="@disabled"
-                       @onchange="() => Choose(item)" @onclick="() => Click(item)" @onkeydown="e => KeyDown(e, item)" />
+                <input type="radio" name="@name" disabled="@disabled" @bind-checked:get="@(selected ? ToggledChecked() : null)"
+                       @bind-checked:set="@((string? _) => Choose(item))" @bind-checked:event="onchange"
+                       @onclick="() => Click(item)" @onkeydown="e => KeyDown(e, item)" />
             }
             else
             {
-                <input type="radio" name="@name" checked="@(selected ? ToggledChecked() : null)" disabled="@disabled"
-                       @onchange="() => Choose(item)" />
+                <input type="radio" name="@name" disabled="@disabled" @bind-checked:get="@(selected ? ToggledChecked() : null)"
+                       @bind-checked:set="@((string? _) => Choose(item))" @bind-checked:event="onchange" />
             }
             <span>
                 @if (ItemTemplate != null)

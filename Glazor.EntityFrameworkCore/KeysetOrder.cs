@@ -7,7 +7,7 @@ namespace Glazor.EntityFrameworkCore;
 
 /// <summary>
 /// The total order a paged query reads by, member by member, so that a read can go on from the values of the last row read
-/// in place of skipping the rows read. Nulls come first going up, as SQL Server orders them.
+/// in place of skipping the rows read. Nulls come first going up, as SQL Server orders them, or last, as PostgreSQL does.
 /// </summary>
 internal sealed class KeysetOrder<TGridItem>
 {
@@ -21,14 +21,19 @@ internal sealed class KeysetOrder<TGridItem>
     private static readonly ConcurrentDictionary<MemberInfo, Func<TGridItem, object?>> getters = new();
 
     private readonly (LambdaExpression Member, Func<TGridItem, object?> Value, bool Asc)[] _members;
+    private readonly bool _nullsLast;
+    private readonly bool _seeksNullsApart;
 
-    private KeysetOrder((LambdaExpression Member, Func<TGridItem, object?> Value, bool Asc)[] members)
+    private KeysetOrder((LambdaExpression Member, Func<TGridItem, object?> Value, bool Asc)[] members, bool nullsLast, bool seeksNullsApart)
     {
         _members = members;
+        _nullsLast = nullsLast;
+        _seeksNullsApart = seeksNullsApart;
     }
 
     /// <returns>null when a member is missing or of a type the comparison cannot take, an enum or a bool among them.</returns>
-    internal static KeysetOrder<TGridItem>? Of(IEnumerable<(LambdaExpression? Member, Func<TGridItem, object?> Value, bool Asc)> members)
+    internal static KeysetOrder<TGridItem>? Of(IEnumerable<(LambdaExpression? Member, Func<TGridItem, object?> Value, bool Asc)> members, bool nullsLast,
+        bool seeksNullsApart)
     {
         List<(LambdaExpression Member, Func<TGridItem, object?> Value, bool Asc)> res = [];
         foreach ((LambdaExpression? member, Func<TGridItem, object?> value, bool asc) in members)
@@ -37,7 +42,7 @@ internal sealed class KeysetOrder<TGridItem>
                 return null;
             res.Add((member, value, asc));
         }
-        return new([.. res]);
+        return new([.. res], nullsLast, seeksNullsApart);
     }
 
     /// <summary>
@@ -48,10 +53,11 @@ internal sealed class KeysetOrder<TGridItem>
         Typed(propertyExpression) is { } typed && RowMember(typed.Body, typed.Parameters[0]) != null ? typed : null;
 
     /// <summary>
-    /// The rows a column orders before <paramref name="value"/>, nulls first going up: computed in the database, as the column
-    /// is sorted there. Null for a type the comparison cannot take, or a value of another type than the column's.
+    /// The rows a column orders before <paramref name="value"/>, nulls first or last going up: computed in the database, as the
+    /// column is sorted there. Null for a type the comparison cannot take, or a value of another type than the column's.
     /// </summary>
-    internal static Expression<Func<TGridItem, bool>>? Before(Expression<Func<TGridItem, object?>> propertyExpression, object? value, bool asc)
+    internal static Expression<Func<TGridItem, bool>>? Before(Expression<Func<TGridItem, object?>> propertyExpression, object? value, bool asc,
+        bool nullsLast)
     {
         if (Typed(propertyExpression) is not { } typed)
             return null;
@@ -61,7 +67,7 @@ internal sealed class KeysetOrder<TGridItem>
         ParameterExpression row = Expression.Parameter(typeof(TGridItem), "row");
         Expression member = Expression.Invoke(typed, row);
         // before the value going up is beyond it going down
-        Expression? before = Beyond(member, value == null ? null : Parameter(member.Type, value), !asc);
+        Expression? before = Beyond(member, value == null ? null : Parameter(member.Type, value), !asc, nullsLast);
         return Expression.Lambda<Func<TGridItem, bool>>(before ?? Expression.Constant(false), row);
     }
 
@@ -102,8 +108,8 @@ internal sealed class KeysetOrder<TGridItem>
     /// <summary>
     /// The row with <paramref name="values"/> and those after it: beyond them on a member, the members before it being equal, or
     /// equal on all, as <c>a &gt;= @a AND (a &gt; @a OR (a = @a AND b &gt; @b) OR (a = @a AND b = @b))</c>. Each value goes as
-    /// one parameter; the leading bound, which the rest implies, lets SQL Server seek the index under a nullable member too,
-    /// where the OR alone scans it.
+    /// one parameter; the leading bound, which the rest implies, lets the database seek the index, where the OR alone scans it.
+    /// Without the nulls where <see cref="NullsFollow"/>.
     /// </summary>
     internal Expression<Func<TGridItem, bool>> From(IReadOnlyList<object?> values)
     {
@@ -115,7 +121,8 @@ internal sealed class KeysetOrder<TGridItem>
         {
             Expression member = Expression.Invoke(_members[i].Member, row);
             Expression? value = values[i] == null ? null : Parameter(member.Type, values[i]!);
-            Expression? beyond = Beyond(member, value, _members[i].Asc);
+            bool nullsLast = _nullsLast && !(i == 0 && NullsFollow(values));
+            Expression? beyond = Beyond(member, value, _members[i].Asc, nullsLast);
             if (beyond != null)
             {
                 Expression term = equalBefore == null ? beyond : Expression.AndAlso(equalBefore, beyond);
@@ -123,20 +130,39 @@ internal sealed class KeysetOrder<TGridItem>
             }
             Expression equal = value == null ? IsNull(member) : Expression.Equal(member, value);
             if (i == 0)
-                bound = beyond == null ? equal : Expression.OrElse(beyond, equal);
+            {
+                bound = value != null ? Beyond(member, value, _members[i].Asc, nullsLast, orEqual: true)
+                    : beyond == null ? equal : Expression.OrElse(beyond, equal);
+            }
             equalBefore = equalBefore == null ? equal : Expression.AndAlso(equalBefore, equal);
         }
         Expression from = after == null ? equalBefore! : Expression.OrElse(after, equalBefore!);
         return Expression.Lambda<Func<TGridItem, bool>>(_members.Length > 1 ? Expression.AndAlso(bound!, from) : from, row);
     }
 
-    // null when no row comes after the value on this member: null going down, where nulls come last
-    private static Expression? Beyond(Expression member, Expression? value, bool asc)
+    /// <summary>
+    /// Whether the rows from <paramref name="values"/> on end with nulls on the first member that <see cref="From"/> leaves to
+    /// <see cref="Nulls"/>, as <see cref="DatabaseTraits.SeeksNullsApart"/> asks.
+    /// </summary>
+    internal bool NullsFollow(IReadOnlyList<object?> values) =>
+        _seeksNullsApart && _nullsLast && _members[0].Asc && values[0] != null && IsNullable(_members[0].Member.ReturnType);
+
+    /// <summary>The rows with a null on the first member.</summary>
+    internal Expression<Func<TGridItem, bool>> Nulls()
     {
+        ParameterExpression row = Expression.Parameter(typeof(TGridItem), "row");
+        return Expression.Lambda<Func<TGridItem, bool>>(IsNull(Expression.Invoke(_members[0].Member, row)), row);
+    }
+
+    // null when no row comes after the value on this member: null itself, in the direction where nulls come last
+    private static Expression? Beyond(Expression member, Expression? value, bool asc, bool nullsLast, bool orEqual = false)
+    {
+        bool nullsBefore = asc != nullsLast;
         if (value == null)
-            return asc ? Expression.NotEqual(member, Expression.Constant(null, member.Type)) : null;
-        Expression beyond = Compare(asc ? ExpressionType.GreaterThan : ExpressionType.LessThan, member, value);
-        return asc || !IsNullable(member.Type) ? beyond : Expression.OrElse(beyond, IsNull(member));
+            return nullsBefore ? Expression.NotEqual(member, Expression.Constant(null, member.Type)) : null;
+        Expression beyond = Compare(asc ? orEqual ? ExpressionType.GreaterThanOrEqual : ExpressionType.GreaterThan
+            : orEqual ? ExpressionType.LessThanOrEqual : ExpressionType.LessThan, member, value);
+        return nullsBefore || !IsNullable(member.Type) ? beyond : Expression.OrElse(beyond, IsNull(member));
     }
 
     private static bool IsNullable(Type type) => !type.IsValueType || Nullable.GetUnderlyingType(type) != null;

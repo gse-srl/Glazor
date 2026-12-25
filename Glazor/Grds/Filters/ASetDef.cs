@@ -11,7 +11,7 @@ namespace Glazor.Grds.Filters;
 /// <typeparam name="SELF">The concrete type implementing this abstract class.</typeparam>
 /// <typeparam name="VT">The type of the values being filtered.</typeparam>
 /// <typeparam name="KT">The type of the key extracted from each value.</typeparam>
-public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : ASetDef<SELF, VT, KT>
+public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT>, ISetDef where SELF : ASetDef<SELF, VT, KT>
 {
     /// <summary>Gives a value's key, which the selection holds; part of the predicate pushed down to the database.</summary>
     public Expression<Func<VT, KT>> ValueToKeyExpr { get; }
@@ -38,6 +38,8 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
     /// </summary>
     private protected virtual bool SelectsAll() => false;
 
+    IReadOnlyCollection<object>? ISetDef.GetSelectedKeys() => SelectsAll() ? null : [.. GetSelected().OfType<object>()];
+
     /// <inheritdoc/>
     public override bool Includes(object? value)
     {
@@ -61,10 +63,7 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
         IReadOnlySet<KT> selected = GetSelected();
         // value = (VT)_pexpr
         UnaryExpression value = Expression.Convert(Unboxed(_pexpr), typeof(VT));
-        // pexpr = (KT)valueToKeyExpr.Invoke(value)
-        UnaryExpression pexpr = Expression.Convert(Expression.Invoke(ValueToKeyExpr, value), typeof(KT));
-        // vexpr = selected.Contains(pexpr())
-        Expression vexpr = Expression.Call(ValueExpr(selected), containsMethod, pexpr);
+        Expression vexpr = SelectedContains(selected, value);
         if (!ExprUtils.IsNullable(GetValueType()))   // the column may still be nullable: tested on the boxed value, as DefaultDef does
             return MustIncludeNull() ? Expression.OrElse(Expression.ReferenceEqual(_pexpr, Expression.Constant(null)), vexpr) : vexpr;
         // The null test is on the value, whose type can differ from the key's. Its constant is GetValueType(), not typeof(VT):
@@ -76,6 +75,10 @@ public abstract class ASetDef<SELF, VT, KT> : AFilterDef<SELF, VT> where SELF : 
             : Expression.AndAlso(ExprUtils.NullableExpression(value, Expression.Constant(null, GetValueType()), Expression.NotEqual), vexpr);
         return res;
     }
+
+    // selected.Contains((KT)valueToKeyExpr.Invoke(value))
+    private protected virtual Expression SelectedContains(IReadOnlySet<KT> selected, UnaryExpression value) =>
+        Expression.Call(ValueExpr(selected), containsMethod, Expression.Convert(Expression.Invoke(ValueToKeyExpr, value), typeof(KT)));
 }
 
 /// <summary>

@@ -15,7 +15,7 @@
     --glazor-row-current-bg: #eaf2fd;
     --glazor-row-edited-bg: #dde9fb;
     --glazor-cell-current-bg: #cfe0f8;
-    --glazor-no-data-fg: #7a828e;
+    --glazor-no-data-fg: #646c78;
     --glazor-focus-outline: #2f6fd0;
     --glazor-tree-indent: #f1f3f5;
     --glazor-scroll-track-bg: #f5f6f8;
@@ -40,7 +40,7 @@
     --glazor-message-border: #c93a3a;
     --glazor-message-icon: #c93a3a;
     --glazor-message-icon-bg: #ffffff;
-    --glazor-icon-accent: #d9730d;
+    --glazor-icon-accent: #c8680b;
     --glazor-tab-border: #e1e4e8;
     --glazor-tab-secondary-border: #eceef1;
     --glazor-tab-bg: #ffffff;

@@ -1,14 +1,14 @@
 ﻿<Project>
-  <!-- One version for both packages: Glazor.EntityFrameworkCore depends on Glazor at exactly this version. -->
+  <!-- One version for the three packages: Glazor.Paging depends on Glazor, and Glazor.EntityFrameworkCore on both, at exactly this version. -->
   <PropertyGroup>
-    <AssemblyVersion>1.1.6</AssemblyVersion>
+    <AssemblyVersion>1.2.0</AssemblyVersion>
     <FileVersion>$(AssemblyVersion)</FileVersion>
     <Version>$(AssemblyVersion)</Version>
     <Copyright>Copyright © 2025-2026 G.S.E. Servizi Evoluti s.r.l.</Copyright>
   </PropertyGroup>
 
-  <!-- Shared by the two packages; the demo and the tests are not packed. -->
-  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Glazor' Or '$(MSBuildProjectName)' == 'Glazor.EntityFrameworkCore'">
+  <!-- Shared by the three packages; the demo and the tests are not packed. -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Glazor' Or '$(MSBuildProjectName)' == 'Glazor.Paging' Or '$(MSBuildProjectName)' == 'Glazor.EntityFrameworkCore'">
     <Authors>Valentino Proietti and Ilaria Gagliardi</Authors>
     <Company>G.S.E. Servizi Evoluti s.r.l.</Company>
     <PackageLicenseExpression>Apache-2.0</PackageLicenseExpression>
@@ -25,7 +25,7 @@
     <DebugType>embedded</DebugType>
   </PropertyGroup>
 
-  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Glazor' Or '$(MSBuildProjectName)' == 'Glazor.EntityFrameworkCore'">
+  <ItemGroup Condition="'$(MSBuildProjectName)' == 'Glazor' Or '$(MSBuildProjectName)' == 'Glazor.Paging' Or '$(MSBuildProjectName)' == 'Glazor.EntityFrameworkCore'">
     <None Include="$(MSBuildThisFileDirectory)assets\icon.png" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 </Project>

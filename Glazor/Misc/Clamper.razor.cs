@@ -49,6 +49,17 @@ public partial class Clamper : ComponentBase, IAsyncDisposable
     }
 
     /// <inheritdoc/>
+    protected override void OnParametersSet()
+    {
+        if (LinesToClamp <= 0)
+        {
+            // gone with the clamped content: once clamped again the popup opens on a hover only, the first one included
+            showPopup = false;
+            _overEllipsis = false;
+        }
+    }
+
+    /// <inheritdoc/>
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (LinesToClamp > 0)

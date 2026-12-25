@@ -80,4 +80,15 @@ public class EnumDefPushDownTests
         List<int> found = Enumerable.Range(0, model.GetRowCount()).Select(i => model.GetItem(i).Id).ToList();
         Assert.That(found, Is.EqualTo(expected), "pushed down, the same rows as in memory");
     }
+
+    // As EF's InMemory provider does, or a host over a list: a cast the database drops runs there, on the nulls too
+    [Test]
+    public void EnumDefPredicateRunInMemoryFindsTheRowsIncludesFindsTest([Values] bool nullableDef, [Values] bool includeNull)
+    {
+        EnumDef def = new(nullableDef ? typeof(Status?) : typeof(Status), true) { IncludeNull = includeNull };
+        def.Selected.Remove(Status.Off);
+        List<int> expected = _rows.Where(r => def.Includes(r.MaybeState)).Select(r => r.Id).ToList();
+        List<int> found = _rows.AsQueryable().Where(def.CreatePredicate<Row>(r => r.MaybeState)).Select(r => r.Id).ToList();
+        Assert.That(found, Is.EqualTo(expected));
+    }
 }

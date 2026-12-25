@@ -92,6 +92,7 @@
             ["Value"] = p.GetValue(item),
             ["ValueExpression"] = value,
             ["DisplayName"] = Param.Column.GetLabel(),   // what a typing error names
+            ["aria-label"] = Param.Column.GetLabel(),
             ["class"] = "glazor editor-input",
             ["style"] = $"text-align: {_align}",
         };

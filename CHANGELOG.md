@@ -1,6 +1,41 @@
 # Changelog
 
-What changed in each release of `Glazor` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
+What changed in each release of `Glazor`, `Glazor.Paging` and `Glazor.EntityFrameworkCore`, which are released together at the same version.
+
+## 1.2.0 (2026-12-25)
+
+### Added
+
+- PostgreSQL support in the EF models: keyset paging, the sorted search, the sorts in memory, the enum and the date filters
+  work on it. See [what the host sets](docs/data-models.md#requirements-and-gotchas).
+- MySQL support in the EF models, keyset paging included, with the `Microting.EntityFrameworkCore.MySql` provider. See
+  [what the host sets](docs/data-models.md#requirements-and-gotchas).
+- `Glazor.Paging`, a new package: paged models over a source other than EF Core, Dapper or a web service, that functions of the
+  host read. The demo has a page for each with Dapper.
+  - [`PagedDataGridModel`](docs/data-models.md#pageddatagridmodelt) and `EditablePagedDataGridModel`, for the grids.
+  - [`PagedFolderModel`](docs/data-models.md#pagedfoldermodelt), a tree read one folder at a time, as `EFFolderModel` is.
+  - [`IRangeDef` and `ISetDef`](docs/data-models.md#the-two-functions), in `Glazor`, give the source the bounds of a range filter and the
+    values of a set, whatever their type.
+
+### Changed
+
+- `OnDiskChunkedList` and `MessagePackConf` are in the `Glazor.Paging` package, which `Glazor.EntityFrameworkCore` brings; their
+  namespace is the same.
+- `Glazor.EntityFrameworkCore` references `Microsoft.EntityFrameworkCore.Relational` too, 10.0.0 or later, as the EF providers for
+  relational databases do.
+- `EFDataGridModel` and `EFFolderModel` refuse an `ItemKeyExpr` that gives an array, such as a `byte[]`, or a class with no
+  `Equals` of its own, also as a member of a composite key: such a key never equals the one read again, so each sort
+  or reload lost the current row.
+- A grid whose touch scroller is off no longer loads its script, nor calls the browser for it at every render.
+
+### Fixed
+
+- On SQL Server the type-ahead on an `EFDataGridModel` finds its row in a column with apostrophes or hyphens, such as
+  `D'Angelo`, which most collations there sort otherwise than .NET.
+- A column with a `FilterDef` of its own over a number, a date, a `bool` or an enum property gets its editor when the grid edits
+  rows in place: with `EFProperty` it showed its value only, and with `EditProperty` the grid threw.
+- A `TriStateCheckbox` goes back to the value the page holds when the page does not take a change, as Blazor's own checkbox does:
+  a page that gives it a `Value` and handles `ValueChanged` writes the new value back, or uses `@bind-Value`.
 
 ## 1.1.6 (2026-12-22)
 

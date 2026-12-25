@@ -4,4 +4,7 @@
 internal sealed class NotFilterableModel<TGridItem>(IDataGridModel<TGridItem> wrapped) : DataGridModelWrapper<TGridItem>(wrapped)
 {
     public override bool IsFilterable() => false;
+
+    // Its values are being read: until then the grid says so, not that there are none
+    internal bool Loading { get; set; }
 }
